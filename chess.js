@@ -399,7 +399,7 @@
 
   let audioCtx = null;
 
-  function getAudioCtx() {
+  function unlockAudio() {
     if (!audioCtx && typeof window !== "undefined") {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (AC) audioCtx = new AC();
@@ -411,55 +411,65 @@
   }
 
   /**
-   * Synthesize realistic marble-on-marble / marble-on-stone sounds offline via Web Audio API.
+   * Synthesize crisp glassy marble "tick-tick" sounds offline via Web Audio API.
    * type: "pick" | "place" | "capture"
    */
   function playMarbleSound(type = "place") {
-    const ctx = getAudioCtx();
+    const ctx = unlockAudio();
     if (!ctx) return;
 
-    const triggerHit = (delaySec, f1, f2, fBody, gainAmt, decay) => {
+    const marbleTick = (delaySec, baseFreq, gainAmt) => {
       const t0 = ctx.currentTime + delaySec;
 
-      // High stone/marble ring partials
-      [f1, f2].forEach((freq, idx) => {
+      // 1) Sharp percussive transient burst (gives the crisp "tick" attack)
+      const bufLen = Math.floor(ctx.sampleRate * 0.012);
+      const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < bufLen; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufLen * 0.22));
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(baseFreq * 1.15, t0);
+      bp.Q.setValueAtTime(4.5, t0);
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(gainAmt * 0.9, t0);
+      nGain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.014);
+      noise.connect(bp);
+      bp.connect(nGain);
+      nGain.connect(ctx.destination);
+      noise.start(t0);
+
+      // 2) Glassy marble modal ring (two high-pitched damped partials)
+      [baseFreq, baseFreq * 1.68].forEach((freq, idx) => {
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
         osc.type = "sine";
         osc.frequency.setValueAtTime(freq, t0);
-        osc.frequency.exponentialRampToValueAtTime(freq * 0.88, t0 + decay);
-        g.gain.setValueAtTime(gainAmt * (idx === 0 ? 0.55 : 0.32), t0);
-        g.gain.exponentialRampToValueAtTime(0.001, t0 + decay);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.94, t0 + 0.036);
+        g.gain.setValueAtTime(gainAmt * (idx === 0 ? 0.65 : 0.35), t0);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.036);
         osc.connect(g);
         g.connect(ctx.destination);
         osc.start(t0);
-        osc.stop(t0 + decay + 0.01);
+        osc.stop(t0 + 0.04);
       });
-
-      // Warm table/board thud resonance
-      const bodyOsc = ctx.createOscillator();
-      const bodyGain = ctx.createGain();
-      bodyOsc.type = "triangle";
-      bodyOsc.frequency.setValueAtTime(fBody, t0);
-      bodyOsc.frequency.exponentialRampToValueAtTime(fBody * 0.52, t0 + decay * 0.8);
-      bodyGain.gain.setValueAtTime(gainAmt * 0.45, t0);
-      bodyGain.gain.exponentialRampToValueAtTime(0.001, t0 + decay * 0.85);
-      bodyOsc.connect(bodyGain);
-      bodyGain.connect(ctx.destination);
-      bodyOsc.start(t0);
-      bodyOsc.stop(t0 + decay + 0.01);
     };
 
     if (type === "pick") {
-      // Light marble pickup click
-      triggerHit(0, 1280, 2460, 260, 0.20, 0.045);
+      // Single crisp marble pickup tick
+      marbleTick(0, 2900, 0.32);
     } else if (type === "capture") {
-      // Crisp double-marble clack when capturing
-      triggerHit(0, 1680, 2980, 310, 0.38, 0.075);
-      triggerHit(0.048, 1180, 2240, 220, 0.28, 0.085);
+      // Rapid triple marble clack-tick-tick on capture
+      marbleTick(0,     3200, 0.55);
+      marbleTick(0.042, 2450, 0.45);
+      marbleTick(0.095, 2850, 0.25);
     } else {
-      // Solid marble-on-board placement clack
-      triggerHit(0, 780, 1640, 195, 0.34, 0.068);
+      // Classic marble-on-board "tick-tick" double bounce when placing a piece
+      marbleTick(0,     2650, 0.50);
+      marbleTick(0.055, 2950, 0.26);
     }
   }
 
@@ -467,6 +477,7 @@
     UNICODE,
     squareName,
     ChessGame,
+    unlockAudio,
     playMarbleSound,
   };
 })(typeof window !== "undefined" ? window : globalThis);

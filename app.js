@@ -245,6 +245,7 @@
 
   function startChessGame() {
     if (!chessState.game) return;
+    if (NC.unlockAudio) NC.unlockAudio();
     stopProgram(false);
     chessState.active = true;
     chessState.game.reset();
@@ -266,6 +267,7 @@
 
   function handleChessSquareClick(r, c) {
     if (!chessState.active || !chessState.game) return;
+    if (NC.unlockAudio) NC.unlockAudio();
     if (chessState.thinking || chessState.cobotBusy) return;
     if (eStop || !robotEnabled) { showToast("Robot disabled or E-Stop active."); return; }
 
