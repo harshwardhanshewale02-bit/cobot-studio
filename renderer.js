@@ -1137,6 +1137,59 @@
         }
       }
 
+      // Chess Win Celebration (Confetti) or Loss (Sad Rain) Overlay
+      if (chess && chess.active && chess.endMood && chess.particles) {
+        ctx.save();
+        if (chess.endMood === "lose") {
+          ctx.fillStyle = "rgba(15, 23, 42, 0.22)";
+          ctx.fillRect(0, 0, this.width, this.height);
+        }
+        for (const p of chess.particles) {
+          if (chess.endMood === "win") {
+            ctx.save();
+            ctx.translate(p.x * this.width, p.y * this.height);
+            ctx.rotate(p.rot);
+            ctx.fillStyle = p.color;
+            ctx.fillRect(-p.size * 0.5, -p.size * 0.28, p.size, p.size * 0.56);
+            ctx.restore();
+          } else {
+            ctx.strokeStyle = "rgba(96, 165, 250, 0.65)";
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            const rx = p.x * this.width;
+            const ry = p.y * this.height;
+            ctx.moveTo(rx, ry);
+            ctx.lineTo(rx - 2, ry + p.size * 1.8);
+            ctx.stroke();
+          }
+        }
+
+        // Result Banner
+        const msg = chess.endMood === "win"
+          ? "VICTORY! YOU WIN BY CHECKMATE"
+          : chess.endMood === "lose"
+            ? "CHECKMATE — COBOT WINS"
+            : "DRAW BY STALEMATE";
+        const bg = chess.endMood === "win"
+          ? "rgba(5, 150, 105, 0.92)"
+          : chess.endMood === "lose"
+            ? "rgba(30, 41, 59, 0.92)"
+            : "rgba(71, 85, 105, 0.92)";
+        ctx.font = "800 15px Inter, Segoe UI, sans-serif";
+        const tw = ctx.measureText(msg).width + 38;
+        const bx = (this.width - tw) * 0.5;
+        const by = 58;
+        ctx.fillStyle = bg;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, tw, 36, 18);
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(msg, this.width * 0.5, by + 18);
+        ctx.restore();
+      }
+
       // IK Target Marker
       if (showIkTarget && ikTarget) {
         const tp = this.project(ikTarget.pos, basis);

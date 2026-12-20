@@ -3644,6 +3644,59 @@ input[type="range"]::-webkit-slider-thumb {
         }
       }
 
+      // Chess Win Celebration (Confetti) or Loss (Sad Rain) Overlay
+      if (chess && chess.active && chess.endMood && chess.particles) {
+        ctx.save();
+        if (chess.endMood === "lose") {
+          ctx.fillStyle = "rgba(15, 23, 42, 0.22)";
+          ctx.fillRect(0, 0, this.width, this.height);
+        }
+        for (const p of chess.particles) {
+          if (chess.endMood === "win") {
+            ctx.save();
+            ctx.translate(p.x * this.width, p.y * this.height);
+            ctx.rotate(p.rot);
+            ctx.fillStyle = p.color;
+            ctx.fillRect(-p.size * 0.5, -p.size * 0.28, p.size, p.size * 0.56);
+            ctx.restore();
+          } else {
+            ctx.strokeStyle = "rgba(96, 165, 250, 0.65)";
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            const rx = p.x * this.width;
+            const ry = p.y * this.height;
+            ctx.moveTo(rx, ry);
+            ctx.lineTo(rx - 2, ry + p.size * 1.8);
+            ctx.stroke();
+          }
+        }
+
+        // Result Banner
+        const msg = chess.endMood === "win"
+          ? "VICTORY! YOU WIN BY CHECKMATE"
+          : chess.endMood === "lose"
+            ? "CHECKMATE — COBOT WINS"
+            : "DRAW BY STALEMATE";
+        const bg = chess.endMood === "win"
+          ? "rgba(5, 150, 105, 0.92)"
+          : chess.endMood === "lose"
+            ? "rgba(30, 41, 59, 0.92)"
+            : "rgba(71, 85, 105, 0.92)";
+        ctx.font = "800 15px Inter, Segoe UI, sans-serif";
+        const tw = ctx.measureText(msg).width + 38;
+        const bx = (this.width - tw) * 0.5;
+        const by = 58;
+        ctx.fillStyle = bg;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, tw, 36, 18);
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(msg, this.width * 0.5, by + 18);
+        ctx.restore();
+      }
+
       // IK Target Marker
       if (showIkTarget && ikTarget) {
         const tp = this.project(ikTarget.pos, basis);
@@ -6080,6 +6133,47 @@ JOINT 0 -18 -76 94 90 0
       marbleTick(0,     3200, 0.55);
       marbleTick(0.042, 2450, 0.45);
       marbleTick(0.095, 2850, 0.25);
+    } else if (type === "win") {
+      // Bright celebratory fanfare arpeggio (C5 -> E5 -> G5 -> C6)
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((freq, i) => {
+        const t0 = ctx.currentTime + i * 0.11;
+        const dur = i === notes.length - 1 ? 0.55 : 0.22;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(freq, t0);
+        g.gain.setValueAtTime(0.24, t0);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + dur + 0.02);
+      });
+    } else if (type === "lose") {
+      // Descending sad trombone / minor sigh (G4 -> F#4 -> F4 -> E4 droop)
+      const notes = [392.0, 369.99, 349.23, 329.63];
+      notes.forEach((freq, i) => {
+        const t0 = ctx.currentTime + i * 0.24;
+        const dur = i === notes.length - 1 ? 0.72 : 0.22;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(freq, t0);
+        if (i === notes.length - 1) {
+          osc.frequency.exponentialRampToValueAtTime(freq * 0.88, t0 + dur);
+        }
+        const lp = ctx.createBiquadFilter();
+        lp.type = "lowpass";
+        lp.frequency.setValueAtTime(950, t0);
+        g.gain.setValueAtTime(0.14, t0);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+        osc.connect(lp);
+        lp.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + dur + 0.02);
+      });
     } else {
       // Classic marble-on-board "tick-tick" double bounce when placing a piece
       marbleTick(0,     2650, 0.50);
@@ -6267,7 +6361,49 @@ JOINT 0 -18 -76 94 90 0
     center: [0.29, 0.0],
     sqSizeM: 0.044,
     queue: [],
+    endMood: null,      // null | "win" | "lose" | "draw"
+    particles: [],
   };
+
+  function triggerChessEndEffect(st) {
+    if (!st || !st.over) return;
+    if (st.result.includes("You win")) {
+      chessState.endMood = "win";
+      if (NC.playMarbleSound) NC.playMarbleSound("win");
+      const palette = ["#10b981", "#f59e0b", "#1d6ff2", "#ec4899", "#06b6d4", "#facc15"];
+      chessState.particles = Array.from({ length: 85 }, () => ({
+        x: Math.random(),
+        y: Math.random() * -0.5,
+        vx: (Math.random() - 0.5) * 0.14,
+        vy: 0.22 + Math.random() * 0.28,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 6,
+        size: 7 + Math.random() * 7,
+        color: palette[Math.floor(Math.random() * palette.length)],
+      }));
+      // Joyful victory wave pose
+      moveJointsTo([0, -5, -20, -45, -90, 0], 0.7);
+    } else if (st.result.includes("Cobot")) {
+      chessState.endMood = "lose";
+      if (NC.playMarbleSound) NC.playMarbleSound("lose");
+      chessState.particles = Array.from({ length: 75 }, () => ({
+        x: Math.random(),
+        y: Math.random(),
+        vx: -0.02,
+        vy: 0.55 + Math.random() * 0.35,
+        rot: 0,
+        vrot: 0,
+        size: 8 + Math.random() * 6,
+        color: "#60a5fa",
+      }));
+      // Sad droop pose
+      moveJointsTo([0, 12, -135, 123, 90, 0], 1.1);
+    } else {
+      chessState.endMood = "draw";
+      chessState.particles = [];
+    }
+    showToast(st.result, 5000);
+  }
 
   function getChessBoardMetrics() {
     // Centered well away from the base (0.72 * reach -> 450mm for Nova 2, 612mm for Nova 5)
@@ -6358,6 +6494,8 @@ JOINT 0 -18 -76 94 90 0
     chessState.heldPiecePos = null;
     chessState.hiddenSquare = null;
     chessState.queue = [];
+    chessState.endMood = null;
+    chessState.particles = [];
     getChessBoardMetrics();
     moveJointsTo(model.presetsDeg.home);
     renderChess2D();
@@ -6393,7 +6531,7 @@ JOINT 0 -18 -76 94 90 0
 
         const st = g.getStatus();
         if (st.over) {
-          showToast(st.result, 4000);
+          triggerChessEndEffect(st);
           return;
         }
         // Trigger Cobot AI reply
@@ -6537,7 +6675,7 @@ JOINT 0 -18 -76 94 90 0
       logEvent(`Cobot played ${step.notation}`, "ok");
       renderChess2D();
       const st = chessState.game.getStatus();
-      if (st.over) showToast(st.result, 4500);
+      if (st.over) triggerChessEndEffect(st);
     }
   }
 
@@ -8064,6 +8202,16 @@ JOINT 0 -18 -76 94 90 0
     }
     if (chessState.heldPiece) {
       chessState.heldPiecePos = K.transformPoint(fk.tcp, [0, 0, 0.006]);
+    }
+    if (chessState.active && chessState.endMood && chessState.particles.length > 0) {
+      for (const p of chessState.particles) {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.rot += p.vrot * dt;
+        if (p.y > 1.05) { p.y = -0.05; p.x = Math.random(); }
+        if (p.x < 0) p.x += 1;
+        if (p.x > 1) p.x -= 1;
+      }
     }
 
     // Joint velocities & TCP speed

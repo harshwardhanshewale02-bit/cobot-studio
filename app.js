@@ -167,7 +167,49 @@
     center: [0.29, 0.0],
     sqSizeM: 0.044,
     queue: [],
+    endMood: null,      // null | "win" | "lose" | "draw"
+    particles: [],
   };
+
+  function triggerChessEndEffect(st) {
+    if (!st || !st.over) return;
+    if (st.result.includes("You win")) {
+      chessState.endMood = "win";
+      if (NC.playMarbleSound) NC.playMarbleSound("win");
+      const palette = ["#10b981", "#f59e0b", "#1d6ff2", "#ec4899", "#06b6d4", "#facc15"];
+      chessState.particles = Array.from({ length: 85 }, () => ({
+        x: Math.random(),
+        y: Math.random() * -0.5,
+        vx: (Math.random() - 0.5) * 0.14,
+        vy: 0.22 + Math.random() * 0.28,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 6,
+        size: 7 + Math.random() * 7,
+        color: palette[Math.floor(Math.random() * palette.length)],
+      }));
+      // Joyful victory wave pose
+      moveJointsTo([0, -5, -20, -45, -90, 0], 0.7);
+    } else if (st.result.includes("Cobot")) {
+      chessState.endMood = "lose";
+      if (NC.playMarbleSound) NC.playMarbleSound("lose");
+      chessState.particles = Array.from({ length: 75 }, () => ({
+        x: Math.random(),
+        y: Math.random(),
+        vx: -0.02,
+        vy: 0.55 + Math.random() * 0.35,
+        rot: 0,
+        vrot: 0,
+        size: 8 + Math.random() * 6,
+        color: "#60a5fa",
+      }));
+      // Sad droop pose
+      moveJointsTo([0, 12, -135, 123, 90, 0], 1.1);
+    } else {
+      chessState.endMood = "draw";
+      chessState.particles = [];
+    }
+    showToast(st.result, 5000);
+  }
 
   function getChessBoardMetrics() {
     // Centered well away from the base (0.72 * reach -> 450mm for Nova 2, 612mm for Nova 5)
@@ -258,6 +300,8 @@
     chessState.heldPiecePos = null;
     chessState.hiddenSquare = null;
     chessState.queue = [];
+    chessState.endMood = null;
+    chessState.particles = [];
     getChessBoardMetrics();
     moveJointsTo(model.presetsDeg.home);
     renderChess2D();
@@ -293,7 +337,7 @@
 
         const st = g.getStatus();
         if (st.over) {
-          showToast(st.result, 4000);
+          triggerChessEndEffect(st);
           return;
         }
         // Trigger Cobot AI reply
@@ -437,7 +481,7 @@
       logEvent(`Cobot played ${step.notation}`, "ok");
       renderChess2D();
       const st = chessState.game.getStatus();
-      if (st.over) showToast(st.result, 4500);
+      if (st.over) triggerChessEndEffect(st);
     }
   }
 
@@ -1964,6 +2008,16 @@
     }
     if (chessState.heldPiece) {
       chessState.heldPiecePos = K.transformPoint(fk.tcp, [0, 0, 0.006]);
+    }
+    if (chessState.active && chessState.endMood && chessState.particles.length > 0) {
+      for (const p of chessState.particles) {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.rot += p.vrot * dt;
+        if (p.y > 1.05) { p.y = -0.05; p.x = Math.random(); }
+        if (p.x < 0) p.x += 1;
+        if (p.x > 1) p.x -= 1;
+      }
     }
 
     // Joint velocities & TCP speed

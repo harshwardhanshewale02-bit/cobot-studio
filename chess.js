@@ -466,6 +466,47 @@
       marbleTick(0,     3200, 0.55);
       marbleTick(0.042, 2450, 0.45);
       marbleTick(0.095, 2850, 0.25);
+    } else if (type === "win") {
+      // Bright celebratory fanfare arpeggio (C5 -> E5 -> G5 -> C6)
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((freq, i) => {
+        const t0 = ctx.currentTime + i * 0.11;
+        const dur = i === notes.length - 1 ? 0.55 : 0.22;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(freq, t0);
+        g.gain.setValueAtTime(0.24, t0);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + dur + 0.02);
+      });
+    } else if (type === "lose") {
+      // Descending sad trombone / minor sigh (G4 -> F#4 -> F4 -> E4 droop)
+      const notes = [392.0, 369.99, 349.23, 329.63];
+      notes.forEach((freq, i) => {
+        const t0 = ctx.currentTime + i * 0.24;
+        const dur = i === notes.length - 1 ? 0.72 : 0.22;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(freq, t0);
+        if (i === notes.length - 1) {
+          osc.frequency.exponentialRampToValueAtTime(freq * 0.88, t0 + dur);
+        }
+        const lp = ctx.createBiquadFilter();
+        lp.type = "lowpass";
+        lp.frequency.setValueAtTime(950, t0);
+        g.gain.setValueAtTime(0.14, t0);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+        osc.connect(lp);
+        lp.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + dur + 0.02);
+      });
     } else {
       // Classic marble-on-board "tick-tick" double bounce when placing a piece
       marbleTick(0,     2650, 0.50);
