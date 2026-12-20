@@ -170,10 +170,10 @@
   };
 
   function getChessBoardMetrics() {
-    // Centered forward of the cobot so all 64 squares (a1..h8)
-    // stay well clear of base/elbow fold-back and well inside max reach.
-    const sqSizeM = model.id === "nova2" ? 0.036 : 0.048;
-    const center = [model.reachM * 0.56, 0.0];
+    // Centered at 0.64 * reach so even the nearest rank (r=0) stays at ~288mm+
+    // (J3 ~ -118 deg, well away from elbow fold-back) and farthest rank stays < 525mm.
+    const sqSizeM = model.id === "nova2" ? 0.032 : 0.044;
+    const center = [model.reachM * 0.64, 0.0];
     chessState.sqSizeM = sqSizeM;
     chessState.center = center;
     return { sqSizeM, center };

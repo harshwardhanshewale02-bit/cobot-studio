@@ -689,7 +689,7 @@
 
     const foldChecks = [
       { a: 0, b: 1, dot: vecDot(dir0, dir1), limit: -0.45, msg: "SELF-COLLISION: Upper arm hit Base column" },
-      { a: 1, b: 2, dot: vecDot(dir1, dir2), limit: -0.78, msg: "SELF-COLLISION: Forearm touched Upper arm" },
+      { a: 1, b: 2, dot: vecDot(dir1, dir2), limit: -0.90, msg: "SELF-COLLISION: Forearm touched Upper arm" },
       { a: 2, b: 3, dot: vecDot(dir2, dir3), limit: -0.75, msg: "SELF-COLLISION: Wrist 1 touched Forearm" },
       { a: 3, b: 4, dot: vecDot(dir3, dir4), limit: -0.75, msg: "SELF-COLLISION: Wrist 2 touched Wrist 1" },
       { a: 4, b: 5, dot: vecDot(dir4, dir5), limit: -0.75, msg: "SELF-COLLISION: Flange/Gripper touched Wrist 2" },

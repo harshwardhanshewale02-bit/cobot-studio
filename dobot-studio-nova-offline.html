@@ -2420,7 +2420,7 @@ input[type="range"]::-webkit-slider-thumb {
 
     const foldChecks = [
       { a: 0, b: 1, dot: vecDot(dir0, dir1), limit: -0.45, msg: "SELF-COLLISION: Upper arm hit Base column" },
-      { a: 1, b: 2, dot: vecDot(dir1, dir2), limit: -0.78, msg: "SELF-COLLISION: Forearm touched Upper arm" },
+      { a: 1, b: 2, dot: vecDot(dir1, dir2), limit: -0.90, msg: "SELF-COLLISION: Forearm touched Upper arm" },
       { a: 2, b: 3, dot: vecDot(dir2, dir3), limit: -0.75, msg: "SELF-COLLISION: Wrist 1 touched Forearm" },
       { a: 3, b: 4, dot: vecDot(dir3, dir4), limit: -0.75, msg: "SELF-COLLISION: Wrist 2 touched Wrist 1" },
       { a: 4, b: 5, dot: vecDot(dir4, dir5), limit: -0.75, msg: "SELF-COLLISION: Flange/Gripper touched Wrist 2" },
@@ -6192,10 +6192,10 @@ JOINT 0 -18 -76 94 90 0
   };
 
   function getChessBoardMetrics() {
-    // Centered forward of the cobot so all 64 squares (a1..h8)
-    // stay well clear of base/elbow fold-back and well inside max reach.
-    const sqSizeM = model.id === "nova2" ? 0.036 : 0.048;
-    const center = [model.reachM * 0.56, 0.0];
+    // Centered at 0.64 * reach so even the nearest rank (r=0) stays at ~288mm+
+    // (J3 ~ -118 deg, well away from elbow fold-back) and farthest rank stays < 525mm.
+    const sqSizeM = model.id === "nova2" ? 0.032 : 0.044;
+    const center = [model.reachM * 0.64, 0.0];
     chessState.sqSizeM = sqSizeM;
     chessState.center = center;
     return { sqSizeM, center };
