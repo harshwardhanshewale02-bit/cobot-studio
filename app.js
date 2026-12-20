@@ -285,6 +285,7 @@
         chessState.selected = null;
         chessState.legalTargets = [];
         chessState.lastMove = move;
+        if (NC.playMarbleSound) NC.playMarbleSound(move.capture ? "capture" : "place");
         logEvent(`You played ${notation}`);
         renderChess2D();
 
@@ -359,11 +360,11 @@
         { type: "grip", val: 1.0, wait: 0.06 },
         { type: "move", q: qCapHi, dur: 0.45 },
         { type: "move", q: qCapLo, dur: 0.25 },
-        { type: "grab", piece: capturedPiece, hideSq: aiMove.to, wait: 0.12 },
+        { type: "grab", piece: capturedPiece, hideSq: aiMove.to, sound: "capture", wait: 0.12 },
         { type: "move", q: qCapHi, dur: 0.25 },
         { type: "move", q: qGrvHi, dur: 0.45 },
         { type: "move", q: qGrvLo, dur: 0.22 },
-        { type: "drop", wait: 0.10 },
+        { type: "drop", sound: "place", wait: 0.10 },
         { type: "move", q: qGrvHi, dur: 0.22 }
       );
     }
@@ -386,11 +387,11 @@
       { type: "grip", val: 1.0, wait: 0.06 },
       { type: "move", q: qSrcHi, dur: 0.45 },
       { type: "move", q: qSrcLo, dur: 0.25 },
-      { type: "grab", piece: movingPiece, wait: 0.12 },
+      { type: "grab", piece: movingPiece, sound: "pick", wait: 0.12 },
       { type: "move", q: qSrcHi, dur: 0.25 },
       { type: "move", q: qDstHi, dur: 0.48 },
       { type: "move", q: qDstLo, dur: 0.25 },
-      { type: "drop", reveal: true, wait: 0.12 },
+      { type: "drop", reveal: true, sound: capturedPiece ? "capture" : "place", wait: 0.12 },
       { type: "move", q: qDstHi, dur: 0.25 },
       { type: "move", q: model.presetsDeg.home, dur: 0.45 },
       { type: "done", notation }
@@ -418,12 +419,14 @@
       gripperTarget = 0.25;
       chessState.heldPiece = step.piece;
       if (step.hideSq) chessState.hiddenSquare = step.hideSq;
+      if (NC.playMarbleSound) NC.playMarbleSound(step.sound || "pick");
       waitTimer = step.wait || 0.12;
     } else if (step.type === "drop") {
       gripperTarget = 1.0;
       chessState.heldPiece = null;
       chessState.heldPiecePos = null;
       if (step.reveal) chessState.hiddenSquare = null;
+      if (NC.playMarbleSound) NC.playMarbleSound(step.sound || "place");
       waitTimer = step.wait || 0.12;
     } else if (step.type === "done") {
       chessState.cobotBusy = false;

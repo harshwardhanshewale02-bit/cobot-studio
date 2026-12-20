@@ -6011,10 +6011,77 @@ JOINT 0 -18 -76 94 90 0
     }
   }
 
+  let audioCtx = null;
+
+  function getAudioCtx() {
+    if (!audioCtx && typeof window !== "undefined") {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  /**
+   * Synthesize realistic marble-on-marble / marble-on-stone sounds offline via Web Audio API.
+   * type: "pick" | "place" | "capture"
+   */
+  function playMarbleSound(type = "place") {
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+
+    const triggerHit = (delaySec, f1, f2, fBody, gainAmt, decay) => {
+      const t0 = ctx.currentTime + delaySec;
+
+      // High stone/marble ring partials
+      [f1, f2].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, t0);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.88, t0 + decay);
+        g.gain.setValueAtTime(gainAmt * (idx === 0 ? 0.55 : 0.32), t0);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + decay);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + decay + 0.01);
+      });
+
+      // Warm table/board thud resonance
+      const bodyOsc = ctx.createOscillator();
+      const bodyGain = ctx.createGain();
+      bodyOsc.type = "triangle";
+      bodyOsc.frequency.setValueAtTime(fBody, t0);
+      bodyOsc.frequency.exponentialRampToValueAtTime(fBody * 0.52, t0 + decay * 0.8);
+      bodyGain.gain.setValueAtTime(gainAmt * 0.45, t0);
+      bodyGain.gain.exponentialRampToValueAtTime(0.001, t0 + decay * 0.85);
+      bodyOsc.connect(bodyGain);
+      bodyGain.connect(ctx.destination);
+      bodyOsc.start(t0);
+      bodyOsc.stop(t0 + decay + 0.01);
+    };
+
+    if (type === "pick") {
+      // Light marble pickup click
+      triggerHit(0, 1280, 2460, 260, 0.20, 0.045);
+    } else if (type === "capture") {
+      // Crisp double-marble clack when capturing
+      triggerHit(0, 1680, 2980, 310, 0.38, 0.075);
+      triggerHit(0.048, 1180, 2240, 220, 0.28, 0.085);
+    } else {
+      // Solid marble-on-board placement clack
+      triggerHit(0, 780, 1640, 195, 0.34, 0.068);
+    }
+  }
+
   global.NovaChess = {
     UNICODE,
     squareName,
     ChessGame,
+    playMarbleSound,
   };
 })(typeof window !== "undefined" ? window : globalThis);
 
@@ -6307,6 +6374,7 @@ JOINT 0 -18 -76 94 90 0
         chessState.selected = null;
         chessState.legalTargets = [];
         chessState.lastMove = move;
+        if (NC.playMarbleSound) NC.playMarbleSound(move.capture ? "capture" : "place");
         logEvent(`You played ${notation}`);
         renderChess2D();
 
@@ -6381,11 +6449,11 @@ JOINT 0 -18 -76 94 90 0
         { type: "grip", val: 1.0, wait: 0.06 },
         { type: "move", q: qCapHi, dur: 0.45 },
         { type: "move", q: qCapLo, dur: 0.25 },
-        { type: "grab", piece: capturedPiece, hideSq: aiMove.to, wait: 0.12 },
+        { type: "grab", piece: capturedPiece, hideSq: aiMove.to, sound: "capture", wait: 0.12 },
         { type: "move", q: qCapHi, dur: 0.25 },
         { type: "move", q: qGrvHi, dur: 0.45 },
         { type: "move", q: qGrvLo, dur: 0.22 },
-        { type: "drop", wait: 0.10 },
+        { type: "drop", sound: "place", wait: 0.10 },
         { type: "move", q: qGrvHi, dur: 0.22 }
       );
     }
@@ -6408,11 +6476,11 @@ JOINT 0 -18 -76 94 90 0
       { type: "grip", val: 1.0, wait: 0.06 },
       { type: "move", q: qSrcHi, dur: 0.45 },
       { type: "move", q: qSrcLo, dur: 0.25 },
-      { type: "grab", piece: movingPiece, wait: 0.12 },
+      { type: "grab", piece: movingPiece, sound: "pick", wait: 0.12 },
       { type: "move", q: qSrcHi, dur: 0.25 },
       { type: "move", q: qDstHi, dur: 0.48 },
       { type: "move", q: qDstLo, dur: 0.25 },
-      { type: "drop", reveal: true, wait: 0.12 },
+      { type: "drop", reveal: true, sound: capturedPiece ? "capture" : "place", wait: 0.12 },
       { type: "move", q: qDstHi, dur: 0.25 },
       { type: "move", q: model.presetsDeg.home, dur: 0.45 },
       { type: "done", notation }
@@ -6440,12 +6508,14 @@ JOINT 0 -18 -76 94 90 0
       gripperTarget = 0.25;
       chessState.heldPiece = step.piece;
       if (step.hideSq) chessState.hiddenSquare = step.hideSq;
+      if (NC.playMarbleSound) NC.playMarbleSound(step.sound || "pick");
       waitTimer = step.wait || 0.12;
     } else if (step.type === "drop") {
       gripperTarget = 1.0;
       chessState.heldPiece = null;
       chessState.heldPiecePos = null;
       if (step.reveal) chessState.hiddenSquare = null;
+      if (NC.playMarbleSound) NC.playMarbleSound(step.sound || "place");
       waitTimer = step.wait || 0.12;
     } else if (step.type === "done") {
       chessState.cobotBusy = false;

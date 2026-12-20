@@ -397,9 +397,76 @@
     }
   }
 
+  let audioCtx = null;
+
+  function getAudioCtx() {
+    if (!audioCtx && typeof window !== "undefined") {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  /**
+   * Synthesize realistic marble-on-marble / marble-on-stone sounds offline via Web Audio API.
+   * type: "pick" | "place" | "capture"
+   */
+  function playMarbleSound(type = "place") {
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+
+    const triggerHit = (delaySec, f1, f2, fBody, gainAmt, decay) => {
+      const t0 = ctx.currentTime + delaySec;
+
+      // High stone/marble ring partials
+      [f1, f2].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, t0);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.88, t0 + decay);
+        g.gain.setValueAtTime(gainAmt * (idx === 0 ? 0.55 : 0.32), t0);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + decay);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + decay + 0.01);
+      });
+
+      // Warm table/board thud resonance
+      const bodyOsc = ctx.createOscillator();
+      const bodyGain = ctx.createGain();
+      bodyOsc.type = "triangle";
+      bodyOsc.frequency.setValueAtTime(fBody, t0);
+      bodyOsc.frequency.exponentialRampToValueAtTime(fBody * 0.52, t0 + decay * 0.8);
+      bodyGain.gain.setValueAtTime(gainAmt * 0.45, t0);
+      bodyGain.gain.exponentialRampToValueAtTime(0.001, t0 + decay * 0.85);
+      bodyOsc.connect(bodyGain);
+      bodyGain.connect(ctx.destination);
+      bodyOsc.start(t0);
+      bodyOsc.stop(t0 + decay + 0.01);
+    };
+
+    if (type === "pick") {
+      // Light marble pickup click
+      triggerHit(0, 1280, 2460, 260, 0.20, 0.045);
+    } else if (type === "capture") {
+      // Crisp double-marble clack when capturing
+      triggerHit(0, 1680, 2980, 310, 0.38, 0.075);
+      triggerHit(0.048, 1180, 2240, 220, 0.28, 0.085);
+    } else {
+      // Solid marble-on-board placement clack
+      triggerHit(0, 780, 1640, 195, 0.34, 0.068);
+    }
+  }
+
   global.NovaChess = {
     UNICODE,
     squareName,
     ChessGame,
+    playMarbleSound,
   };
 })(typeof window !== "undefined" ? window : globalThis);
