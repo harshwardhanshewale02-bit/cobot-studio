@@ -1,3 +1,5 @@
+![Cobot Studio — 6-DOF Nova Cobot Simulator](poster.jpg)
+
 # Cobot Studio — 6-DOF Nova Cobot Simulator
 
 **Live 24/7 Simulator:** https://harshwardhanshewale02-bit.github.io/cobot-studio/  
