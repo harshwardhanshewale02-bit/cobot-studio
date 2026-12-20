@@ -1753,13 +1753,13 @@ input[type="range"]::-webkit-slider-thumb {
       repeatabilityMm: 0.05,
       maxTcpSpeedMs: 1.6,
       maxJointSpeedDeg: 135,
-      baseRadius: 0.059, // ~117.5 mm diameter
+      baseRadius: 0.074, // bigger, stable pedestal base
       linkRadii: [0.048, 0.042, 0.036, 0.030, 0.028, 0.025],
       gripperLen: 0.095,
       // Standard DH: [a (m), d (m), alpha (rad), thetaOffset (rad)]
       // Frame Z is vertical up at base (world +Z).
       dh: [
-        { a: 0.0,    d: 0.215, alpha:  Math.PI / 2, offset: 0 },
+        { a: 0.0,    d: 0.245, alpha:  Math.PI / 2, offset: 0 },
         { a: -0.280, d: 0.0,   alpha:  0,           offset: -Math.PI / 2 },
         { a: -0.245, d: 0.0,   alpha:  0,           offset: 0 },
         { a: 0.0,    d: 0.105, alpha:  Math.PI / 2, offset: Math.PI },
@@ -1782,7 +1782,7 @@ input[type="range"]::-webkit-slider-thumb {
         inspect:    [18,  -38, -52,  90,  90,  15],
         park:       [0,    12, -135, 123, 90,  0],
       },
-      tableSize: { w: 1.05, d: 0.72, z: 0.0 },
+      tableSize: { w: 1.28, d: 0.90, z: 0.0 },
     },
 
     nova5: {
@@ -1795,11 +1795,11 @@ input[type="range"]::-webkit-slider-thumb {
       repeatabilityMm: 0.05,
       maxTcpSpeedMs: 2.0,
       maxJointSpeedDeg: 100,
-      baseRadius: 0.075, // ~150 mm diameter
+      baseRadius: 0.092, // bigger, stable pedestal base
       linkRadii: [0.058, 0.050, 0.042, 0.035, 0.032, 0.028],
       gripperLen: 0.110,
       dh: [
-        { a: 0.0,    d: 0.255, alpha:  Math.PI / 2, offset: 0 },
+        { a: 0.0,    d: 0.295, alpha:  Math.PI / 2, offset: 0 },
         { a: -0.390, d: 0.0,   alpha:  0,           offset: -Math.PI / 2 },
         { a: -0.350, d: 0.0,   alpha:  0,           offset: 0 },
         { a: 0.0,    d: 0.128, alpha:  Math.PI / 2, offset: Math.PI },
@@ -1822,7 +1822,7 @@ input[type="range"]::-webkit-slider-thumb {
         inspect:    [18,  -38, -52,  90,  90,  15],
         park:       [0,    12, -135, 123, 90,  0],
       },
-      tableSize: { w: 1.38, d: 0.92, z: 0.0 },
+      tableSize: { w: 1.66, d: 1.12, z: 0.0 },
     },
   };
 
@@ -2847,7 +2847,8 @@ input[type="range"]::-webkit-slider-thumb {
       const ctx = this.ctx;
       const w = model.tableSize.w * 0.5;
       const d = model.tableSize.d * 0.5;
-      const xOffset = model.reachM * 0.24;
+      // Shift table forward so cobot sits slightly further back with full reach across board & trays
+      const xOffset = model.reachM * 0.36;
 
       // 4 Clean Table Legs supporting the worktable down to room floor (z=-0.26)
       const legZ0 = -0.26;
@@ -3361,11 +3362,11 @@ input[type="range"]::-webkit-slider-thumb {
       const novaBlueMat = { base: [86, 128, 184], cap: [70, 108, 160], ambient: 0.48, diffuse: 0.52, shininess: 42, specStrength: 0.45 };
       const pedestalWhite = { base: [240, 244, 249], cap: [215, 223, 234], ambient: 0.55, diffuse: 0.48, shininess: 52, specStrength: 0.55 };
       this.drawCylinder3D(
-        [0, 0, 0.0], [0, 0, 0.11], model.baseRadius * 1.40, model.baseRadius * 0.96, basis,
+        [0, 0, 0.0], [0, 0, 0.125], model.baseRadius * 1.44, model.baseRadius * 0.98, basis,
         pedestalWhite, 24, false, true
       );
       this.drawCylinder3D(
-        [0, 0, 0.11], [0, 0, 0.122], model.baseRadius * 0.98, model.baseRadius * 0.98, basis,
+        [0, 0, 0.125], [0, 0, 0.138], model.baseRadius * 1.00, model.baseRadius * 1.00, basis,
         novaBlueMat, 24, false, false
       );
       for (let b = 0; b < 4; b++) {
@@ -6191,10 +6192,10 @@ JOINT 0 -18 -76 94 90 0
   };
 
   function getChessBoardMetrics() {
-    // Centered in the cobot's kinematic sweet spot so all 64 squares (a1..h8)
+    // Centered forward of the cobot so all 64 squares (a1..h8)
     // stay well clear of base/elbow fold-back and well inside max reach.
     const sqSizeM = model.id === "nova2" ? 0.038 : 0.052;
-    const center = [model.reachM * 0.56, 0.0];
+    const center = [model.reachM * 0.58, 0.0];
     chessState.sqSizeM = sqSizeM;
     chessState.center = center;
     return { sqSizeM, center };
@@ -6354,11 +6355,11 @@ JOINT 0 -18 -76 94 90 0
     const toWorld = chessSquareToWorld(aiMove.to[0], aiMove.to[1]);
     const gravePos = [
       chessState.center[0],
-      chessState.center[1] - chessState.sqSizeM * 5.1,
-      0.035,
+      chessState.center[1] - chessState.sqSizeM * 5.2,
+      0.044,
     ];
-    const hoverZ = 0.135;
-    const pickZ = 0.036;
+    const hoverZ = 0.165;
+    const pickZ = 0.044;
     const downEul = [180, 0, 0];
 
     const ikQ = (xyz, seed) => K.inverseKinematics(model, xyz, downEul, seed).qDeg;

@@ -340,7 +340,8 @@
       const ctx = this.ctx;
       const w = model.tableSize.w * 0.5;
       const d = model.tableSize.d * 0.5;
-      const xOffset = model.reachM * 0.24;
+      // Shift table forward so cobot sits slightly further back with full reach across board & trays
+      const xOffset = model.reachM * 0.36;
 
       // 4 Clean Table Legs supporting the worktable down to room floor (z=-0.26)
       const legZ0 = -0.26;
@@ -854,11 +855,11 @@
       const novaBlueMat = { base: [86, 128, 184], cap: [70, 108, 160], ambient: 0.48, diffuse: 0.52, shininess: 42, specStrength: 0.45 };
       const pedestalWhite = { base: [240, 244, 249], cap: [215, 223, 234], ambient: 0.55, diffuse: 0.48, shininess: 52, specStrength: 0.55 };
       this.drawCylinder3D(
-        [0, 0, 0.0], [0, 0, 0.11], model.baseRadius * 1.40, model.baseRadius * 0.96, basis,
+        [0, 0, 0.0], [0, 0, 0.125], model.baseRadius * 1.44, model.baseRadius * 0.98, basis,
         pedestalWhite, 24, false, true
       );
       this.drawCylinder3D(
-        [0, 0, 0.11], [0, 0, 0.122], model.baseRadius * 0.98, model.baseRadius * 0.98, basis,
+        [0, 0, 0.125], [0, 0, 0.138], model.baseRadius * 1.00, model.baseRadius * 1.00, basis,
         novaBlueMat, 24, false, false
       );
       for (let b = 0; b < 4; b++) {
