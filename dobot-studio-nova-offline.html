@@ -1753,13 +1753,13 @@ input[type="range"]::-webkit-slider-thumb {
       repeatabilityMm: 0.05,
       maxTcpSpeedMs: 1.6,
       maxJointSpeedDeg: 135,
-      baseRadius: 0.074, // bigger, stable pedestal base
+      baseRadius: 0.088, // wider, stable pedestal base
       linkRadii: [0.048, 0.042, 0.036, 0.030, 0.028, 0.025],
       gripperLen: 0.095,
       // Standard DH: [a (m), d (m), alpha (rad), thetaOffset (rad)]
       // Frame Z is vertical up at base (world +Z).
       dh: [
-        { a: 0.0,    d: 0.245, alpha:  Math.PI / 2, offset: 0 },
+        { a: 0.0,    d: 0.265, alpha:  Math.PI / 2, offset: 0 },
         { a: -0.280, d: 0.0,   alpha:  0,           offset: -Math.PI / 2 },
         { a: -0.245, d: 0.0,   alpha:  0,           offset: 0 },
         { a: 0.0,    d: 0.105, alpha:  Math.PI / 2, offset: Math.PI },
@@ -1795,11 +1795,11 @@ input[type="range"]::-webkit-slider-thumb {
       repeatabilityMm: 0.05,
       maxTcpSpeedMs: 2.0,
       maxJointSpeedDeg: 100,
-      baseRadius: 0.092, // bigger, stable pedestal base
+      baseRadius: 0.108, // wider, stable pedestal base
       linkRadii: [0.058, 0.050, 0.042, 0.035, 0.032, 0.028],
       gripperLen: 0.110,
       dh: [
-        { a: 0.0,    d: 0.295, alpha:  Math.PI / 2, offset: 0 },
+        { a: 0.0,    d: 0.320, alpha:  Math.PI / 2, offset: 0 },
         { a: -0.390, d: 0.0,   alpha:  0,           offset: -Math.PI / 2 },
         { a: -0.350, d: 0.0,   alpha:  0,           offset: 0 },
         { a: 0.0,    d: 0.128, alpha:  Math.PI / 2, offset: Math.PI },
@@ -2847,8 +2847,8 @@ input[type="range"]::-webkit-slider-thumb {
       const ctx = this.ctx;
       const w = model.tableSize.w * 0.5;
       const d = model.tableSize.d * 0.5;
-      // Shift table forward so cobot sits slightly further back with full reach across board & trays
-      const xOffset = model.reachM * 0.36;
+      // Place cobot near the rear edge of the table (0.14 m from back) so the whole table is in front
+      const xOffset = w - (model.id === "nova2" ? 0.14 : 0.18);
 
       // 4 Clean Table Legs supporting the worktable down to room floor (z=-0.26)
       const legZ0 = -0.26;
@@ -6194,8 +6194,8 @@ JOINT 0 -18 -76 94 90 0
   function getChessBoardMetrics() {
     // Centered forward of the cobot so all 64 squares (a1..h8)
     // stay well clear of base/elbow fold-back and well inside max reach.
-    const sqSizeM = model.id === "nova2" ? 0.038 : 0.052;
-    const center = [model.reachM * 0.58, 0.0];
+    const sqSizeM = model.id === "nova2" ? 0.036 : 0.048;
+    const center = [model.reachM * 0.56, 0.0];
     chessState.sqSizeM = sqSizeM;
     chessState.center = center;
     return { sqSizeM, center };
@@ -6356,22 +6356,27 @@ JOINT 0 -18 -76 94 90 0
     const gravePos = [
       chessState.center[0],
       chessState.center[1] - chessState.sqSizeM * 5.2,
-      0.044,
+      0.045,
     ];
-    const hoverZ = 0.165;
-    const pickZ = 0.044;
+    const hoverZ = 0.175;
+    const pickZ = 0.045;
     const downEul = [180, 0, 0];
 
-    const ikQ = (xyz, seed) => K.inverseKinematics(model, xyz, downEul, seed).qDeg;
-    let seed = jointsDeg.slice();
+    // Always use a consistent elbow-up, wrist-down seed aligned to target azimuth
+    // so the cobot never flips 180° or self-collides between squares.
+    const ikQ = (xyz) => {
+      const az = Math.atan2(xyz[1], xyz[0]) * K.RAD2DEG;
+      const seed = [az, -24, -84, 108, 90, 0];
+      return K.inverseKinematics(model, xyz, downEul, seed).qDeg;
+    };
     const q = [];
 
     // 1) If capturing, physically remove White's piece first
     if (capturedPiece) {
-      const qCapHi = ikQ([toWorld[0], toWorld[1], hoverZ], seed); seed = qCapHi;
-      const qCapLo = ikQ([toWorld[0], toWorld[1], pickZ], seed); seed = qCapLo;
-      const qGrvHi = ikQ([gravePos[0], gravePos[1], hoverZ], seed); seed = qGrvHi;
-      const qGrvLo = ikQ([gravePos[0], gravePos[1], pickZ], seed); seed = qGrvLo;
+      const qCapHi = ikQ([toWorld[0], toWorld[1], hoverZ]);
+      const qCapLo = ikQ([toWorld[0], toWorld[1], pickZ]);
+      const qGrvHi = ikQ([gravePos[0], gravePos[1], hoverZ]);
+      const qGrvLo = ikQ([gravePos[0], gravePos[1], pickZ]);
       q.push(
         { type: "grip", val: 1.0, wait: 0.06 },
         { type: "move", q: qCapHi, dur: 0.45 },
@@ -6386,10 +6391,10 @@ JOINT 0 -18 -76 94 90 0
     }
 
     // 2) Pick Black's piece from `from` and place at `to`
-    const qSrcHi = ikQ([fromWorld[0], fromWorld[1], hoverZ], seed); seed = qSrcHi;
-    const qSrcLo = ikQ([fromWorld[0], fromWorld[1], pickZ], seed); seed = qSrcLo;
-    const qDstHi = ikQ([toWorld[0], toWorld[1], hoverZ], seed); seed = qDstHi;
-    const qDstLo = ikQ([toWorld[0], toWorld[1], pickZ], seed); seed = qDstLo;
+    const qSrcHi = ikQ([fromWorld[0], fromWorld[1], hoverZ]);
+    const qSrcLo = ikQ([fromWorld[0], fromWorld[1], pickZ]);
+    const qDstHi = ikQ([toWorld[0], toWorld[1], hoverZ]);
+    const qDstLo = ikQ([toWorld[0], toWorld[1], pickZ]);
 
     // Apply move to game logic immediately while hiding source square until dropped
     const notation = g.makeMove(aiMove);

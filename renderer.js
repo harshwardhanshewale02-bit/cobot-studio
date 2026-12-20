@@ -340,8 +340,8 @@
       const ctx = this.ctx;
       const w = model.tableSize.w * 0.5;
       const d = model.tableSize.d * 0.5;
-      // Shift table forward so cobot sits slightly further back with full reach across board & trays
-      const xOffset = model.reachM * 0.36;
+      // Place cobot near the rear edge of the table (0.14 m from back) so the whole table is in front
+      const xOffset = w - (model.id === "nova2" ? 0.14 : 0.18);
 
       // 4 Clean Table Legs supporting the worktable down to room floor (z=-0.26)
       const legZ0 = -0.26;

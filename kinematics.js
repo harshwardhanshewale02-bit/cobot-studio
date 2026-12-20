@@ -22,13 +22,13 @@
       repeatabilityMm: 0.05,
       maxTcpSpeedMs: 1.6,
       maxJointSpeedDeg: 135,
-      baseRadius: 0.074, // bigger, stable pedestal base
+      baseRadius: 0.088, // wider, stable pedestal base
       linkRadii: [0.048, 0.042, 0.036, 0.030, 0.028, 0.025],
       gripperLen: 0.095,
       // Standard DH: [a (m), d (m), alpha (rad), thetaOffset (rad)]
       // Frame Z is vertical up at base (world +Z).
       dh: [
-        { a: 0.0,    d: 0.245, alpha:  Math.PI / 2, offset: 0 },
+        { a: 0.0,    d: 0.265, alpha:  Math.PI / 2, offset: 0 },
         { a: -0.280, d: 0.0,   alpha:  0,           offset: -Math.PI / 2 },
         { a: -0.245, d: 0.0,   alpha:  0,           offset: 0 },
         { a: 0.0,    d: 0.105, alpha:  Math.PI / 2, offset: Math.PI },
@@ -64,11 +64,11 @@
       repeatabilityMm: 0.05,
       maxTcpSpeedMs: 2.0,
       maxJointSpeedDeg: 100,
-      baseRadius: 0.092, // bigger, stable pedestal base
+      baseRadius: 0.108, // wider, stable pedestal base
       linkRadii: [0.058, 0.050, 0.042, 0.035, 0.032, 0.028],
       gripperLen: 0.110,
       dh: [
-        { a: 0.0,    d: 0.295, alpha:  Math.PI / 2, offset: 0 },
+        { a: 0.0,    d: 0.320, alpha:  Math.PI / 2, offset: 0 },
         { a: -0.390, d: 0.0,   alpha:  0,           offset: -Math.PI / 2 },
         { a: -0.350, d: 0.0,   alpha:  0,           offset: 0 },
         { a: 0.0,    d: 0.128, alpha:  Math.PI / 2, offset: Math.PI },

@@ -172,8 +172,8 @@
   function getChessBoardMetrics() {
     // Centered forward of the cobot so all 64 squares (a1..h8)
     // stay well clear of base/elbow fold-back and well inside max reach.
-    const sqSizeM = model.id === "nova2" ? 0.038 : 0.052;
-    const center = [model.reachM * 0.58, 0.0];
+    const sqSizeM = model.id === "nova2" ? 0.036 : 0.048;
+    const center = [model.reachM * 0.56, 0.0];
     chessState.sqSizeM = sqSizeM;
     chessState.center = center;
     return { sqSizeM, center };
@@ -334,22 +334,27 @@
     const gravePos = [
       chessState.center[0],
       chessState.center[1] - chessState.sqSizeM * 5.2,
-      0.044,
+      0.045,
     ];
-    const hoverZ = 0.165;
-    const pickZ = 0.044;
+    const hoverZ = 0.175;
+    const pickZ = 0.045;
     const downEul = [180, 0, 0];
 
-    const ikQ = (xyz, seed) => K.inverseKinematics(model, xyz, downEul, seed).qDeg;
-    let seed = jointsDeg.slice();
+    // Always use a consistent elbow-up, wrist-down seed aligned to target azimuth
+    // so the cobot never flips 180° or self-collides between squares.
+    const ikQ = (xyz) => {
+      const az = Math.atan2(xyz[1], xyz[0]) * K.RAD2DEG;
+      const seed = [az, -24, -84, 108, 90, 0];
+      return K.inverseKinematics(model, xyz, downEul, seed).qDeg;
+    };
     const q = [];
 
     // 1) If capturing, physically remove White's piece first
     if (capturedPiece) {
-      const qCapHi = ikQ([toWorld[0], toWorld[1], hoverZ], seed); seed = qCapHi;
-      const qCapLo = ikQ([toWorld[0], toWorld[1], pickZ], seed); seed = qCapLo;
-      const qGrvHi = ikQ([gravePos[0], gravePos[1], hoverZ], seed); seed = qGrvHi;
-      const qGrvLo = ikQ([gravePos[0], gravePos[1], pickZ], seed); seed = qGrvLo;
+      const qCapHi = ikQ([toWorld[0], toWorld[1], hoverZ]);
+      const qCapLo = ikQ([toWorld[0], toWorld[1], pickZ]);
+      const qGrvHi = ikQ([gravePos[0], gravePos[1], hoverZ]);
+      const qGrvLo = ikQ([gravePos[0], gravePos[1], pickZ]);
       q.push(
         { type: "grip", val: 1.0, wait: 0.06 },
         { type: "move", q: qCapHi, dur: 0.45 },
@@ -364,10 +369,10 @@
     }
 
     // 2) Pick Black's piece from `from` and place at `to`
-    const qSrcHi = ikQ([fromWorld[0], fromWorld[1], hoverZ], seed); seed = qSrcHi;
-    const qSrcLo = ikQ([fromWorld[0], fromWorld[1], pickZ], seed); seed = qSrcLo;
-    const qDstHi = ikQ([toWorld[0], toWorld[1], hoverZ], seed); seed = qDstHi;
-    const qDstLo = ikQ([toWorld[0], toWorld[1], pickZ], seed); seed = qDstLo;
+    const qSrcHi = ikQ([fromWorld[0], fromWorld[1], hoverZ]);
+    const qSrcLo = ikQ([fromWorld[0], fromWorld[1], pickZ]);
+    const qDstHi = ikQ([toWorld[0], toWorld[1], hoverZ]);
+    const qDstLo = ikQ([toWorld[0], toWorld[1], pickZ]);
 
     // Apply move to game logic immediately while hiding source square until dropped
     const notation = g.makeMove(aiMove);
