@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cobot Studio — Nova Cobot</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- DobotStudio Pro Top Toolbar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="dobot-logo">
+          <span class="dobot-mark">COBOT</span>
+          <span class="studio-name"><b>Studio</b></span>
+        </div>
+
+        <div class="device-box">
+          <span class="conn-dot"></span>
+          <div class="model-switch" role="group" aria-label="Select Dobot Nova model">
+            <button class="seg-btn active" data-model="nova2" id="btnNova2">Nova 2 · 192.168.5.1</button>
+            <button class="seg-btn" data-model="nova5" id="btnNova5">Nova 5 · 192.168.5.1</button>
+          </div>
+        </div>
+
+        <button class="enable-btn enabled" id="btnEnableRobot" title="Enable / Disable Robot Servo">
+          <span class="power-dot"></span>
+          <span id="enableBtnText">Enable</span>
+          <span class="hidden" id="robotEnableLabel">Enabled</span>
+        </button>
+      </div>
+
+      <!-- DobotStudio Pro Top Module Navigation -->
+      <nav class="top-nav" role="tablist" aria-label="DobotStudio Modules">
+        <button class="rail-btn active" data-tab="jog" role="tab">Jog</button>
+        <button class="rail-btn" data-tab="points" role="tab">Point List</button>
+        <button class="rail-btn" data-tab="script" role="tab">Blockly / Script</button>
+        <button class="rail-btn" data-tab="apps" role="tab">Applications</button>
+        <button class="rail-btn" data-tab="monitor" role="tab">Monitor &amp; Safety</button>
+      </nav>
+
+      <div class="header-actions">
+        <div class="speed-pill" title="Global Speed Ratio">
+          <span>Speed</span>
+          <strong id="topSpeedVal">75%</strong>
+        </div>
+        <div class="status-pill status-idle" id="statusPill">
+          <span class="pill-dot"></span>
+          <span id="statusText">READY</span>
+        </div>
+        <button class="clear-err-btn download-app-btn" id="btnDownloadOffline" title="Download single-file offline simulator">⬇ Offline App</button>
+        <button class="clear-err-btn" id="btnClearCollision" title="Home / Clear Fault">Home</button>
+        <button class="estop-btn" id="btnEstop" title="Emergency Stop (Space)">E-STOP</button>
+      </div>
+    </header>
+
+    <!-- Main DobotStudio Pro Workspace -->
+    <div class="workspace">
+      <!-- Center 3D Virtual Robot Window + Bottom Coordinate Strip -->
+      <main class="center-stage">
+        <div class="viewport-wrap">
+          <canvas id="simCanvas"></canvas>
+
+          <!-- Top-Left Virtual Robot Telemetry Pill -->
+          <div class="hud hud-mini-status">
+            <div class="brand-dot" id="headerLedDot"></div>
+            <span>TCP <strong id="tcpSpeed">0.00</strong> / <span id="tcpMaxSpeed">1.60</span> m/s</span>
+            <span class="sep">|</span>
+            <span>Scale <strong id="speedScalePct">100%</strong></span>
+            <span class="sep">|</span>
+            <span>Safety <strong id="minObstacleDist">—</strong></span>
+            <span class="sep">|</span>
+            <span>Collision <strong id="collisionBadge">OK</strong></span>
+            <span class="sep">|</span>
+            <span>Cycles <strong id="cycleCount">0</strong></span>
+          </div>
+
+          <!-- Bottom-Left Camera & View Controls -->
+          <div class="hud hud-camera">
+            <button class="cam-btn active" data-cam="iso">Iso</button>
+            <button class="cam-btn" data-cam="front">Front</button>
+            <button class="cam-btn" data-cam="side">Side</button>
+            <button class="cam-btn" data-cam="top">Top</button>
+            <span class="cam-sep"></span>
+            <button class="cam-btn" id="btnDragTeach" title="Drag cobot TCP directly in 3D (Dobot Drag-to-Teach)">✋ Drag Teach</button>
+            <button class="cam-btn" id="btnVrMode" title="Stereoscopic Side-by-Side VR 3D View">🕶 VR 3D</button>
+            <button class="cam-btn" id="btnFullscreen" title="Fullscreen 3D / VR Viewport">⛶</button>
+            <span class="cam-sep"></span>
+            <label class="cam-toggle"><input type="checkbox" id="chkGrid" checked /> Grid</label>
+            <label class="cam-toggle"><input type="checkbox" id="chkTrail" checked /> Trail</label>
+            <label class="cam-toggle"><input type="checkbox" id="chkFrames" checked /> Frames</label>
+            <label class="cam-toggle"><input type="checkbox" id="chkDome" /> Reach</label>
+          </div>
+
+          <div class="hud hud-hint">
+            Drag: Orbit · Right-Drag: Pan · Scroll: Zoom · Click table in Base IK: Move TCP · <kbd>Space</kbd> E-Stop
+          </div>
+
+          <div class="toast" id="toast" hidden></div>
+        </div>
+
+        <!-- DobotStudio Pro Bottom Live Coordinate & Joint Strip -->
+        <footer class="bottom-bar">
+          <div class="readout-group">
+            <span class="readout-title">BASE (mm / °)</span>
+            <div class="readout-cells">
+              <span><b>X</b><em id="tcpX">0.0</em></span>
+              <span><b>Y</b><em id="tcpY">0.0</em></span>
+              <span><b>Z</b><em id="tcpZ">0.0</em></span>
+              <span><b>RX</b><em id="tcpRx">0.0</em></span>
+              <span><b>RY</b><em id="tcpRy">0.0</em></span>
+              <span><b>RZ</b><em id="tcpRz">0.0</em></span>
+            </div>
+          </div>
+          <div class="readout-group">
+            <span class="readout-title">JOINT (°)</span>
+            <div class="readout-cells">
+              <span><b>J1</b><em id="barJ0">0.0</em></span>
+              <span><b>J2</b><em id="barJ1">0.0</em></span>
+              <span><b>J3</b><em id="barJ2">0.0</em></span>
+              <span><b>J4</b><em id="barJ3">0.0</em></span>
+              <span><b>J5</b><em id="barJ4">0.0</em></span>
+              <span><b>J6</b><em id="barJ5">0.0</em></span>
+            </div>
+          </div>
+        </footer>
+      </main>
+
+      <!-- Right Docked Module Panel (DobotStudio Pro Style) -->
+      <aside class="panel">
+        <!-- MODULE 1: JOG PANEL -->
+        <section class="tab-pane active" id="tab-jog">
+          <div class="panel-header">
+            <h2>Jog</h2>
+            <button class="mini-btn" id="btnZeroJoints">Zero Pose</button>
+          </div>
+
+          <div class="mode-toggle">
+            <button class="mode-btn active" data-ctrl="fk">Joint</button>
+            <button class="mode-btn" data-ctrl="ik">Base / Cartesian</button>
+          </div>
+
+          <!-- DobotStudio Step / Jog Selector -->
+          <div class="control-group">
+            <div class="section-head">
+              <h3>Step / Jog Mode</h3>
+              <span class="badge" id="jogStepBadge">Continuous</span>
+            </div>
+            <div class="step-pills" role="group" aria-label="Jog step size">
+              <button class="step-btn active" data-step="0">Jog</button>
+              <button class="step-btn" data-step="0.1">0.1</button>
+              <button class="step-btn" data-step="1">1</button>
+              <button class="step-btn" data-step="5">5</button>
+              <button class="step-btn" data-step="10">10</button>
+            </div>
+          </div>
+
+          <!-- Joint Axes -->
+          <div id="fkControls" class="control-group">
+            <div class="section-head"><h3>Joint Coordinates (−180° .. 180°)</h3></div>
+            <div id="jointSliders" class="sliders-list"></div>
+          </div>
+
+          <!-- Cartesian Axes -->
+          <div id="ikControls" class="control-group hidden">
+            <div class="section-head">
+              <h3>Cartesian Coordinates</h3>
+              <button class="mini-btn" id="btnSyncIK">Sync</button>
+            </div>
+            <div id="ikSliders" class="sliders-list"></div>
+            <div class="btn-row">
+              <button class="primary-btn" id="btnSolveIK">Move to Target</button>
+              <label class="inline-check"><input type="checkbox" id="chkAutoIK" checked /> Live IK</label>
+            </div>
+            <div class="ik-status" id="ikStatus">Cartesian jog ready</div>
+          </div>
+
+          <!-- Tool & Global Speed Ratio -->
+          <div class="control-group">
+            <div class="section-head">
+              <h3>Tool &amp; Speed Ratio</h3>
+              <button class="mini-btn" id="btnToggleGripper">Close Gripper</button>
+            </div>
+            <div class="slider-row">
+              <div class="slider-label">
+                <span>Electric Gripper</span>
+                <span class="val" id="valGripper">100%</span>
+              </div>
+              <input type="range" id="rngGripper" min="0" max="100" value="100" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-label">
+                <span>Speed Ratio</span>
+                <span class="val" id="valSpeed">75%</span>
+              </div>
+              <input type="range" id="rngSpeed" min="15" max="100" value="75" />
+            </div>
+          </div>
+
+          <!-- Quick Poses -->
+          <div class="control-group">
+            <div class="section-head"><h3>Preset Poses</h3></div>
+            <div class="preset-grid">
+              <button class="chip-btn" data-pose="home">Home</button>
+              <button class="chip-btn" data-pose="ready">Ready</button>
+              <button class="chip-btn" data-pose="pickLeft">Pick Hover</button>
+              <button class="chip-btn" data-pose="placeRight">Place Hover</button>
+              <button class="chip-btn" data-pose="inspect">Inspect</button>
+              <button class="chip-btn" data-pose="park">Transport</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- MODULE 2: POINT LIST -->
+        <section class="tab-pane" id="tab-points">
+          <div class="panel-header">
+            <h2>Point List</h2>
+            <span class="badge" id="wpCount">0</span>
+          </div>
+
+          <div class="control-group">
+            <div class="section-head"><h3>Add / Obtain Point</h3></div>
+            <p class="helper-text">
+              Jog the cobot to a position and click <strong>+ Obtain</strong>. Saved points (e.g. <code>P1</code>) can be called directly in Script (`MovJ(P1)`).
+            </p>
+            <div class="btn-row">
+              <input type="text" id="txtPointName" class="text-input" placeholder="Point name (e.g. P1)" />
+              <button class="primary-btn" id="btnRecordWp">+ Obtain</button>
+            </div>
+            <div class="waypoint-list" id="waypointList">
+              <div class="empty-msg">No points added yet.</div>
+            </div>
+            <div class="btn-row">
+              <button class="primary-btn" id="btnPlayWp">▶ Play All</button>
+              <button class="secondary-btn" id="btnClearWp">Clear</button>
+              <label class="inline-check"><input type="checkbox" id="chkLoopWp" checked /> Loop</label>
+            </div>
+          </div>
+        </section>
+
+        <!-- MODULE 3: BLOCKLY & SCRIPT PROGRAMMING -->
+        <section class="tab-pane" id="tab-script">
+          <div class="panel-header">
+            <h2>Programming</h2>
+            <span class="badge" id="scriptFormatBadge">BLOCKLY</span>
+          </div>
+
+          <div class="mode-toggle" id="progModeToggle">
+            <button class="mode-btn active" data-prog="blockly" id="btnModeBlockly">Blockly (Visual)</button>
+            <button class="mode-btn" data-prog="script" id="btnModeScript">Script (Text / Upload)</button>
+          </div>
+
+          <!-- BLOCKLY VISUAL PROGRAMMER (DOBOTSTUDIO PRO WIDE CANVAS) -->
+          <div id="blocklyPane">
+            <div class="control-group blk-shell">
+              <div class="blk-toolbar">
+                <select id="selBlocklyTemplate" aria-label="Blockly template">
+                  <option value="pick_place">Template: Pick &amp; Place</option>
+                  <option value="square_loop">Template: Square Loop</option>
+                  <option value="joint_dance">Template: Joint Motion</option>
+                </select>
+                <button class="mini-btn" id="btnBlocklyClear">Clear</button>
+                <button class="mini-btn" id="btnSaveLua" title="Download scr0.lua">⬇ Save .lua</button>
+                <button class="mini-btn" id="btnBlocklyToScript" title="Open generated Lua in Script editor">To Lua Script →</button>
+              </div>
+
+              <div class="blk-studio-split">
+                <div class="blk-toolbox">
+                  <div class="blk-cats" role="group" aria-label="Blockly categories">
+                    <button class="blk-cat active" data-cat="motion">Motion</button>
+                    <button class="blk-cat" data-cat="io">I/O &amp; Tool</button>
+                    <button class="blk-cat" data-cat="control">Control</button>
+                  </div>
+                  <div class="blk-palette" id="blocklyPalette"></div>
+                </div>
+
+                <div class="blk-canvas-col">
+                  <div class="blk-workspace" id="blocklyWorkspace"></div>
+                  <div class="btn-row">
+                    <button class="primary-btn" id="btnRunBlockly">▶ Run Blocks</button>
+                    <button class="secondary-btn" id="btnPauseBlockly">⏸ Pause</button>
+                    <button class="secondary-btn" id="btnStopBlockly">⏹ Stop</button>
+                  </div>
+                  <div class="btn-row between">
+                    <label class="inline-check"><input type="checkbox" id="chkLoopBlockly" /> Loop</label>
+                    <span class="blk-status" id="blocklyStatus">Ready · Drag blocks to reorder or nest</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <details class="control-group blk-preview-box">
+              <summary class="section-head"><h3>Generated DobotStudio Lua (scr0.lua)</h3></summary>
+              <pre class="blk-code-preview" id="blocklyCodePreview"></pre>
+            </details>
+          </div>
+
+          <!-- NORMAL SCRIPT / CODE UPLOAD -->
+          <div id="scriptPane" class="hidden">
+          <div class="control-group">
+            <div class="upload-dropzone" id="codeDropzone">
+              <input type="file" id="fileCodeInput" accept=".py,.lua,.gcode,.nc,.gc,.json,.csv,.txt,.js" hidden />
+              <div class="upload-row">
+                <button class="primary-btn" id="btnUploadCode">Import / Upload Script</button>
+                <span class="file-name" id="uploadedFileName">scr0.lua</span>
+              </div>
+              <small class="drop-hint">Supports .py, .lua, .gcode, .json, .csv, .txt, .js (drag &amp; drop)</small>
+            </div>
+
+            <div class="code-meta-row">
+              <label class="select-wrap">
+                <span>Language</span>
+                <select id="selCodeFormat">
+                  <option value="auto">Auto-Detect</option>
+                  <option value="python">Python SDK</option>
+                  <option value="lua">Dobot Lua</option>
+                  <option value="gcode">G-Code</option>
+                  <option value="dsl">Simple DSL</option>
+                  <option value="json">JSON</option>
+                  <option value="csv">CSV</option>
+                  <option value="js">JavaScript</option>
+                </select>
+              </label>
+              <label class="select-wrap">
+                <span>Units</span>
+                <select id="selCodeUnits">
+                  <option value="mm" selected>mm / deg</option>
+                  <option value="m">m / deg</option>
+                </select>
+              </label>
+              <label class="select-wrap">
+                <span>Template</span>
+                <select id="selCodeExample">
+                  <option value="lua_dobot" selected>DobotStudio 4.1 Lua (scr0.lua)</option>
+                  <option value="python_xyz_joints">Python: XYZ + Joints</option>
+                  <option value="python_loop_grid">Python: Palletize</option>
+                  <option value="gcode_path">G-Code XYZ</option>
+                  <option value="dsl_simple">Simple DSL</option>
+                  <option value="json_steps">JSON Steps</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="editor-wrap">
+              <textarea id="codeEditor" spellcheck="false" aria-label="Robot script editor"></textarea>
+              <div class="editor-footer">
+                <span id="scriptExecStatus">Ready</span>
+                <span id="scriptStepCounter">0 / 0</span>
+              </div>
+            </div>
+
+            <div class="btn-row">
+              <button class="primary-btn" id="btnRunScript">▶ Run</button>
+              <button class="secondary-btn" id="btnPauseScript">⏸ Pause</button>
+              <button class="secondary-btn" id="btnStepScript">⏭ Step</button>
+              <button class="secondary-btn" id="btnStopScript">⏹ Stop</button>
+            </div>
+            <div class="btn-row between">
+              <label class="inline-check"><input type="checkbox" id="chkLoopScript" /> Loop</label>
+              <label class="inline-check"><input type="checkbox" id="chkPreviewPath" checked /> 3D Path</label>
+              <button class="mini-btn" id="btnCompileOnly">Syntax Check</button>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <div class="section-head">
+              <h3>Debug Console</h3>
+              <button class="mini-btn" id="btnClearScriptConsole">Clear</button>
+            </div>
+            <div class="event-log script-console" id="scriptConsole"></div>
+          </div>
+
+          <div class="control-group">
+            <div class="section-head"><h3>Dobot Script API</h3></div>
+            <div class="cmd-ref">
+              <code>MovJ(x,y,z,rx,ry,rz)</code> / <code>MovJ(P1)</code><br/>
+              <code>MovL(x,y,z,rx,ry,rz)</code> Linear Cartesian move<br/>
+              <code>JointMovJ(j1,j2,j3,j4,j5,j6)</code> Joint move<br/>
+              <code>RelMovL(dx,dy,dz)</code> / <code>RelMovJ(dx,dy,dz)</code><br/>
+              <code>DO(1,1)</code> / <code>ToolDO(1,1)</code> / <code>set_digital_output(1,1)</code><br/>
+              <code>Wait(ms)</code> / <code>sleep(ms)</code> / <code>logger.info(...)</code>
+            </div>
+          </div>
+          </div>
+        </section>
+
+        <!-- MODULE 4: APPLICATIONS -->
+        <section class="tab-pane" id="tab-apps">
+          <div class="panel-header">
+            <h2>Applications</h2>
+          </div>
+
+          <div class="control-group">
+            <div class="section-head"><h3>Built-in Demos</h3></div>
+            <div class="demo-cards">
+              <button class="demo-btn" id="btnDemoPickPlace">
+                <span class="demo-icon">⬡</span>
+                <div>
+                  <strong>Pick &amp; Place Loop</strong>
+                  <small>Sorts 3 cubes between Feeder &amp; Output trays</small>
+                </div>
+              </button>
+              <button class="demo-btn" id="btnDemoCircle">
+                <span class="demo-icon">◯</span>
+                <div>
+                  <strong>Circular TCP Path</strong>
+                  <small>Continuous IK circle above the worktable</small>
+                </div>
+              </button>
+              <button class="demo-btn" id="btnDemoWave">
+                <span class="demo-icon">〰</span>
+                <div>
+                  <strong>Retail Coffee Pour Motion</strong>
+                  <small>Smooth tilted wrist arc demo (Nova specialty)</small>
+                </div>
+              </button>
+            </div>
+            <div class="btn-row">
+              <button class="secondary-btn" id="btnStopProgram">Stop App</button>
+              <button class="secondary-btn" id="btnResetCubes">Reset Cubes</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- MODULE 5: MONITOR & SAFETY -->
+        <section class="tab-pane" id="tab-monitor">
+          <div class="panel-header">
+            <h2>Monitor &amp; Safety</h2>
+          </div>
+
+          <div class="control-group">
+            <div class="section-head"><h3>Collision &amp; HRC Safety</h3></div>
+            <label class="toggle-line">
+              <span>Enable 3D collision stop (table, self, obstacle)</span>
+              <input type="checkbox" id="chkCollision" checked />
+            </label>
+            <label class="toggle-line">
+              <span>Show safety zone rings on floor</span>
+              <input type="checkbox" id="chkSafetyZones" checked />
+            </label>
+            <label class="toggle-line">
+              <span>Enable virtual human/obstacle proxy</span>
+              <input type="checkbox" id="chkObstacle" />
+            </label>
+          </div>
+
+          <div class="control-group" id="obstacleControls">
+            <div class="section-head"><h3>Obstacle / Hand Position</h3></div>
+            <div class="slider-row">
+              <div class="slider-label"><span>X Position</span><span class="val" id="valObsX">420 mm</span></div>
+              <input type="range" id="rngObsX" min="-700" max="700" value="420" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-label"><span>Y Position</span><span class="val" id="valObsY">180 mm</span></div>
+              <input type="range" id="rngObsY" min="-700" max="700" value="180" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-label"><span>Z Height</span><span class="val" id="valObsZ">320 mm</span></div>
+              <input type="range" id="rngObsZ" min="60" max="750" value="320" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-label"><span>Reduced-Speed Threshold</span><span class="val" id="valWarnDist">280 mm</span></div>
+              <input type="range" id="rngWarnDist" min="160" max="450" value="280" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-label"><span>Protective Stop Threshold</span><span class="val" id="valStopDist">120 mm</span></div>
+              <input type="range" id="rngStopDist" min="60" max="240" value="120" />
+            </div>
+          </div>
+
+          <div class="control-group">
+            <div class="section-head"><h3>Joint Velocities</h3></div>
+            <div id="velMeters" class="vel-meters"></div>
+          </div>
+
+          <div class="control-group">
+            <div class="section-head"><h3>DH Kinematics (<span id="dhModelLabel">Nova 2</span>)</h3></div>
+            <table class="spec-table compact" id="dhTable">
+              <thead>
+                <tr><th>Joint</th><th>a (mm)</th><th>d (mm)</th><th>α (°)</th><th>Limits (°)</th></tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+
+          <div class="control-group">
+            <div class="section-head">
+              <h3>System Log</h3>
+              <button class="mini-btn" id="btnClearLog">Clear</button>
+            </div>
+            <div class="event-log" id="eventLog"></div>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </div>
+
+  <script src="kinematics.js"></script>
+  <script src="renderer.js"></script>
+  <script src="script-runner.js"></script>
+  <script src="blockly-studio.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
