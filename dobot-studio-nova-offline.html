@@ -2739,14 +2739,15 @@ input[type="range"]::-webkit-slider-thumb {
       const y0 = cy - 4 * sq;
       const z = 0.002;
 
-      // Board outer frame
+      // Board outer frame + side captured-pieces pad
       this.drawBox(
         [cx, cy, -0.002],
-        [sq * 8.4, sq * 8.4, 0.008],
+        [sq * 8.5, sq * 8.5, 0.008],
         basis,
         { top: "#5c4028", sideA: "#3e2b1a", sideB: "#2d1e12" },
         1.0
       );
+      this.drawRing3D([cx, cy - sq * 5.1, 0.003], sq * 0.72, basis, "rgba(239, 68, 68, 0.45)", "rgba(239, 68, 68, 0.08)", 1.2);
 
       const legalSet = new Set((chess.legalTargets || []).map(([r, c]) => `${r},${c}`));
       const UNICODE = global.NovaChess ? global.NovaChess.UNICODE : {};
@@ -6190,8 +6191,10 @@ JOINT 0 -18 -76 94 90 0
   };
 
   function getChessBoardMetrics() {
-    const sqSizeM = model.id === "nova2" ? 0.044 : 0.058;
-    const center = [model.reachM * 0.48, 0.0];
+    // Centered in the cobot's kinematic sweet spot so all 64 squares (a1..h8)
+    // stay well clear of base/elbow fold-back and well inside max reach.
+    const sqSizeM = model.id === "nova2" ? 0.038 : 0.052;
+    const center = [model.reachM * 0.56, 0.0];
     chessState.sqSizeM = sqSizeM;
     chessState.center = center;
     return { sqSizeM, center };
@@ -6350,12 +6353,12 @@ JOINT 0 -18 -76 94 90 0
     const fromWorld = chessSquareToWorld(aiMove.from[0], aiMove.from[1]);
     const toWorld = chessSquareToWorld(aiMove.to[0], aiMove.to[1]);
     const gravePos = [
-      chessState.center[0] - chessState.sqSizeM * 2.5,
-      chessState.center[1] - chessState.sqSizeM * 4.8,
-      0.01,
+      chessState.center[0],
+      chessState.center[1] - chessState.sqSizeM * 5.1,
+      0.035,
     ];
-    const hoverZ = 0.14;
-    const pickZ = 0.032;
+    const hoverZ = 0.135;
+    const pickZ = 0.036;
     const downEul = [180, 0, 0];
 
     const ikQ = (xyz, seed) => K.inverseKinematics(model, xyz, downEul, seed).qDeg;

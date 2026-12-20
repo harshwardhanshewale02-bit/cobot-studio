@@ -232,14 +232,15 @@
       const y0 = cy - 4 * sq;
       const z = 0.002;
 
-      // Board outer frame
+      // Board outer frame + side captured-pieces pad
       this.drawBox(
         [cx, cy, -0.002],
-        [sq * 8.4, sq * 8.4, 0.008],
+        [sq * 8.5, sq * 8.5, 0.008],
         basis,
         { top: "#5c4028", sideA: "#3e2b1a", sideB: "#2d1e12" },
         1.0
       );
+      this.drawRing3D([cx, cy - sq * 5.1, 0.003], sq * 0.72, basis, "rgba(239, 68, 68, 0.45)", "rgba(239, 68, 68, 0.08)", 1.2);
 
       const legalSet = new Set((chess.legalTargets || []).map(([r, c]) => `${r},${c}`));
       const UNICODE = global.NovaChess ? global.NovaChess.UNICODE : {};

@@ -170,8 +170,10 @@
   };
 
   function getChessBoardMetrics() {
-    const sqSizeM = model.id === "nova2" ? 0.044 : 0.058;
-    const center = [model.reachM * 0.48, 0.0];
+    // Centered in the cobot's kinematic sweet spot so all 64 squares (a1..h8)
+    // stay well clear of base/elbow fold-back and well inside max reach.
+    const sqSizeM = model.id === "nova2" ? 0.038 : 0.052;
+    const center = [model.reachM * 0.56, 0.0];
     chessState.sqSizeM = sqSizeM;
     chessState.center = center;
     return { sqSizeM, center };
@@ -330,12 +332,12 @@
     const fromWorld = chessSquareToWorld(aiMove.from[0], aiMove.from[1]);
     const toWorld = chessSquareToWorld(aiMove.to[0], aiMove.to[1]);
     const gravePos = [
-      chessState.center[0] - chessState.sqSizeM * 2.5,
-      chessState.center[1] - chessState.sqSizeM * 4.8,
-      0.01,
+      chessState.center[0],
+      chessState.center[1] - chessState.sqSizeM * 5.1,
+      0.035,
     ];
-    const hoverZ = 0.14;
-    const pickZ = 0.032;
+    const hoverZ = 0.135;
+    const pickZ = 0.036;
     const downEul = [180, 0, 0];
 
     const ikQ = (xyz, seed) => K.inverseKinematics(model, xyz, downEul, seed).qDeg;
