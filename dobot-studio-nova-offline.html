@@ -6192,10 +6192,10 @@ JOINT 0 -18 -76 94 90 0
   };
 
   function getChessBoardMetrics() {
-    // Centered at 0.64 * reach so even the nearest rank (r=0) stays at ~288mm+
-    // (J3 ~ -118 deg, well away from elbow fold-back) and farthest rank stays < 525mm.
-    const sqSizeM = model.id === "nova2" ? 0.032 : 0.044;
-    const center = [model.reachM * 0.64, 0.0];
+    // Centered well away from the base (0.72 * reach -> 450mm for Nova 2, 612mm for Nova 5)
+    // spanning 338..562mm (Nova 2) / 465..759mm (Nova 5) so the arm extends naturally forward.
+    const sqSizeM = model.id === "nova2" ? 0.032 : 0.042;
+    const center = [model.reachM * 0.72, 0.0];
     chessState.sqSizeM = sqSizeM;
     chessState.center = center;
     return { sqSizeM, center };
