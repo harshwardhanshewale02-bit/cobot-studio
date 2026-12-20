@@ -171,22 +171,42 @@
     particles: [],
   };
 
+  function spawnBlasterWave(count = 70) {
+    const palette = ["#10b981", "#f59e0b", "#1d6ff2", "#ec4899", "#06b6d4", "#facc15", "#a855f7"];
+    for (let i = 0; i < count; i++) {
+      const fromLeft = i % 2 === 0;
+      const angle = fromLeft
+        ? (-Math.PI * 0.42 + (Math.random() - 0.5) * 0.45)
+        : (-Math.PI * 0.58 + (Math.random() - 0.5) * 0.45);
+      const speed = 0.65 + Math.random() * 0.95;
+      chessState.particles.push({
+        x: fromLeft ? 0.06 : 0.94,
+        y: 0.94,
+        vx: Math.cos(angle) * speed * (fromLeft ? 0.75 : -0.75) + (fromLeft ? 0.22 : -0.22),
+        vy: -Math.abs(Math.sin(angle) * speed) - 0.35,
+        g: 0.85,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 12,
+        wobble: Math.random() * Math.PI * 2,
+        size: 7 + Math.random() * 8,
+        color: palette[Math.floor(Math.random() * palette.length)],
+      });
+    }
+  }
+
   function triggerChessEndEffect(st) {
     if (!st || !st.over) return;
     if (st.result.includes("You win")) {
       chessState.endMood = "win";
+      chessState.particles = [];
+      spawnBlasterWave(90);
       if (NC.playMarbleSound) NC.playMarbleSound("win");
-      const palette = ["#10b981", "#f59e0b", "#1d6ff2", "#ec4899", "#06b6d4", "#facc15"];
-      chessState.particles = Array.from({ length: 85 }, () => ({
-        x: Math.random(),
-        y: Math.random() * -0.5,
-        vx: (Math.random() - 0.5) * 0.14,
-        vy: 0.22 + Math.random() * 0.28,
-        rot: Math.random() * Math.PI * 2,
-        vrot: (Math.random() - 0.5) * 6,
-        size: 7 + Math.random() * 7,
-        color: palette[Math.floor(Math.random() * palette.length)],
-      }));
+      setTimeout(() => {
+        if (chessState.active && chessState.endMood === "win") {
+          spawnBlasterWave(70);
+          if (NC.playMarbleSound) NC.playMarbleSound("pick");
+        }
+      }, 750);
       // Joyful victory wave pose
       moveJointsTo([0, -5, -20, -45, -90, 0], 0.7);
     } else if (st.result.includes("Cobot")) {
@@ -2011,12 +2031,29 @@
     }
     if (chessState.active && chessState.endMood && chessState.particles.length > 0) {
       for (const p of chessState.particles) {
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        p.rot += p.vrot * dt;
-        if (p.y > 1.05) { p.y = -0.05; p.x = Math.random(); }
-        if (p.x < 0) p.x += 1;
-        if (p.x > 1) p.x -= 1;
+        if (p.g) {
+          // Blaster paper confetti with gravity & air flutter
+          p.vy += p.g * dt;
+          p.vx *= (1 - 0.65 * dt);
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.rot += p.vrot * dt;
+          p.wobble = (p.wobble || 0) + dt * 8;
+          if (p.y > 1.08) {
+            p.y = -0.04;
+            p.x = Math.random();
+            p.vy = 0.18 + Math.random() * 0.18;
+            p.vx = (Math.random() - 0.5) * 0.12;
+            p.g = 0.04;
+          }
+        } else {
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.rot += p.vrot * dt;
+          if (p.y > 1.05) { p.y = -0.05; p.x = Math.random(); }
+          if (p.x < 0) p.x += 1;
+          if (p.x > 1) p.x -= 1;
+        }
       }
     }
 

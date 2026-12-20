@@ -467,11 +467,13 @@
       marbleTick(0.042, 2450, 0.45);
       marbleTick(0.095, 2850, 0.25);
     } else if (type === "win") {
-      // Bright celebratory fanfare arpeggio (C5 -> E5 -> G5 -> C6)
+      // Party popper "POP!" burst + celebratory fanfare arpeggio (C5 -> E5 -> G5 -> C6)
+      marbleTick(0, 1400, 0.70);
+      marbleTick(0.06, 2100, 0.50);
       const notes = [523.25, 659.25, 783.99, 1046.5];
       notes.forEach((freq, i) => {
-        const t0 = ctx.currentTime + i * 0.11;
-        const dur = i === notes.length - 1 ? 0.55 : 0.22;
+        const t0 = ctx.currentTime + 0.08 + i * 0.11;
+        const dur = i === notes.length - 1 ? 0.60 : 0.22;
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
         osc.type = "triangle";
