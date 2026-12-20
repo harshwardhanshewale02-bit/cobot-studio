@@ -1134,6 +1134,70 @@ input[type="range"]::-webkit-slider-thumb {
   color: var(--text);
 }
 
+/* Chess vs Cobot UI */
+.chess-diff {
+  background: var(--bg-input);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 5px 6px;
+  font-size: 11px;
+  outline: none;
+}
+
+.chess-board-2d {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  width: 100%;
+  max-width: 312px;
+  aspect-ratio: 1 / 1;
+  margin: 10px auto 8px;
+  border: 2px solid var(--border-strong);
+  border-radius: 5px;
+  overflow: hidden;
+  user-select: none;
+}
+
+.chess-sq {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 19px;
+  line-height: 1;
+  cursor: pointer;
+  position: relative;
+  border: 0;
+  padding: 0;
+}
+
+.chess-sq.light { background: #f1e6d2; color: #1e293b; }
+.chess-sq.dark  { background: #9b7b5b; color: #0f172a; }
+.chess-sq.sel   { box-shadow: inset 0 0 0 3px #1d6ff2; background: #bfdbfe !important; }
+.chess-sq.last  { background: rgba(250, 204, 21, 0.42); }
+.chess-sq.legal::after {
+  content: "";
+  width: 30%;
+  height: 30%;
+  border-radius: 50%;
+  background: rgba(29, 111, 242, 0.65);
+  position: absolute;
+}
+
+.chess-sq.piece-w { color: #ffffff; text-shadow: 0 1px 2px rgba(15, 23, 42, 0.85), 0 0 1px #0f172a; }
+.chess-sq.piece-b { color: #0f172a; text-shadow: 0 1px 1px rgba(255, 255, 255, 0.35); }
+
+.chess-status {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+  text-align: center;
+  margin-bottom: 6px;
+}
+
+.chess-log {
+  max-height: 92px;
+}
+
 @media (max-width: 1080px) {
   .workspace { flex-direction: column; }
   .panel, .panel.wide-programming { width: 100%; min-width: 0; max-width: none; height: 48vh; border-left: 0; border-top: 1px solid var(--border-strong); }

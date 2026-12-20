@@ -1141,6 +1141,70 @@ input[type="range"]::-webkit-slider-thumb {
   color: var(--text);
 }
 
+/* Chess vs Cobot UI */
+.chess-diff {
+  background: var(--bg-input);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 5px 6px;
+  font-size: 11px;
+  outline: none;
+}
+
+.chess-board-2d {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  width: 100%;
+  max-width: 312px;
+  aspect-ratio: 1 / 1;
+  margin: 10px auto 8px;
+  border: 2px solid var(--border-strong);
+  border-radius: 5px;
+  overflow: hidden;
+  user-select: none;
+}
+
+.chess-sq {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 19px;
+  line-height: 1;
+  cursor: pointer;
+  position: relative;
+  border: 0;
+  padding: 0;
+}
+
+.chess-sq.light { background: #f1e6d2; color: #1e293b; }
+.chess-sq.dark  { background: #9b7b5b; color: #0f172a; }
+.chess-sq.sel   { box-shadow: inset 0 0 0 3px #1d6ff2; background: #bfdbfe !important; }
+.chess-sq.last  { background: rgba(250, 204, 21, 0.42); }
+.chess-sq.legal::after {
+  content: "";
+  width: 30%;
+  height: 30%;
+  border-radius: 50%;
+  background: rgba(29, 111, 242, 0.65);
+  position: absolute;
+}
+
+.chess-sq.piece-w { color: #ffffff; text-shadow: 0 1px 2px rgba(15, 23, 42, 0.85), 0 0 1px #0f172a; }
+.chess-sq.piece-b { color: #0f172a; text-shadow: 0 1px 1px rgba(255, 255, 255, 0.35); }
+
+.chess-status {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+  text-align: center;
+  margin-bottom: 6px;
+}
+
+.chess-log {
+  max-height: 92px;
+}
+
 @media (max-width: 1080px) {
   .workspace { flex-direction: column; }
   .panel, .panel.wide-programming { width: 100%; min-width: 0; max-width: none; height: 48vh; border-left: 0; border-top: 1px solid var(--border-strong); }
@@ -1565,6 +1629,29 @@ input[type="range"]::-webkit-slider-thumb {
               <button class="secondary-btn" id="btnStopProgram">Stop App</button>
               <button class="secondary-btn" id="btnResetCubes">Reset Cubes</button>
             </div>
+          </div>
+
+          <!-- CHESS VS COBOT -->
+          <div class="control-group">
+            <div class="section-head">
+              <h3>♟ Play Chess vs Cobot</h3>
+              <span class="badge" id="chessTurnBadge">OFF</span>
+            </div>
+            <p class="helper-text">
+              Play White against the Nova Cobot (Black). Click squares on the board below or directly on the 3D chessboard—the cobot physically picks and places its pieces!
+            </p>
+            <div class="btn-row">
+              <button class="primary-btn" id="btnStartChess">♟ Start Chess</button>
+              <button class="secondary-btn" id="btnResetChess">Reset</button>
+              <select id="selChessDepth" class="chess-diff" title="Cobot AI Difficulty">
+                <option value="1">Easy</option>
+                <option value="2" selected>Medium</option>
+                <option value="3">Hard</option>
+              </select>
+            </div>
+            <div class="chess-board-2d" id="chessBoard2D"></div>
+            <div class="chess-status" id="chessStatus">Click "Start Chess" to place the 3D chessboard on the table.</div>
+            <div class="event-log chess-log" id="chessHistory"></div>
           </div>
         </section>
 
@@ -2643,6 +2730,118 @@ input[type="range"]::-webkit-slider-thumb {
       ctx.restore();
     }
 
+    drawChessBoard3D(model, basis, chess) {
+      const ctx = this.ctx;
+      const sq = chess.sqSizeM;
+      const cx = chess.center[0];
+      const cy = chess.center[1];
+      const x0 = cx - 4 * sq;
+      const y0 = cy - 4 * sq;
+      const z = 0.002;
+
+      // Board outer frame
+      this.drawBox(
+        [cx, cy, -0.002],
+        [sq * 8.4, sq * 8.4, 0.008],
+        basis,
+        { top: "#5c4028", sideA: "#3e2b1a", sideB: "#2d1e12" },
+        1.0
+      );
+
+      const legalSet = new Set((chess.legalTargets || []).map(([r, c]) => `${r},${c}`));
+      const UNICODE = global.NovaChess ? global.NovaChess.UNICODE : {};
+      const piecesToDraw = [];
+
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          // Row 7 (White rank 1) is closest to robot/front (-x? No, robot is at x=0 facing +x; put White on +x or -y? Let's put White at r=7 -> x = cx + 3.5*sq facing -x, or r=7 at y=-3.5*sq so White faces user from +x/-y!)
+          // Standard top-down view from Iso (-0.78 rad): +x is back-right, -y is front-left.
+          // Map row r (0..7) -> X from (cx + 3.5*sq) down to (cx - 3.5*sq) so Black (r=0) is near robot/far, White (r=7) is near user? Wait:
+          // At az = -0.78: eye is at (+x*cos(-0.78), +y*sin(-0.78)) = (+x, -y). Wait: target is [0.16, 0, 0.24], eye = target + dist*cosE*(cos(-0.78), sin(-0.78)) = (+0.7, -0.7)!
+          // So (+x, -y) is CLOSEST to camera, and (-x, +y) is FARTHEST!
+          // Let's map col c (0..7) along +y (left-to-right from camera!) and row r (0..7) along +x? Let's check:
+          // From eye at (+0.7, -0.7) looking toward (0,0): camera RIGHT vector is (+0.7, +0.7)!
+          // So +x goes slightly right-back, +y goes right-front.
+          // If c (a..h) goes along +y (cy - 3.5*sq .. cy + 3.5*sq) and r (8..1) goes from cx - 3.5*sq (Black, near robot) to cx + 3.5*sq (White, front), then White pieces sit at the front of the table and Black pieces sit near the robot!
+          const sx = cx + (r - 3.5) * sq;
+          const sy = cy + (c - 3.5) * sq;
+          const hx = sq * 0.5;
+          const corners = [
+            [sx - hx, sy - hx, z],
+            [sx + hx, sy - hx, z],
+            [sx + hx, sy + hx, z],
+            [sx - hx, sy + hx, z],
+          ].map((p) => this.project(p, basis));
+          if (!corners.every(Boolean)) continue;
+
+          const isLight = (r + c) % 2 === 0;
+          const isSel = chess.selected && chess.selected[0] === r && chess.selected[1] === c;
+          const isLast = chess.lastMove && (
+            (chess.lastMove.from[0] === r && chess.lastMove.from[1] === c) ||
+            (chess.lastMove.to[0] === r && chess.lastMove.to[1] === c)
+          );
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(corners[0].x, corners[0].y);
+          for (let k = 1; k < 4; k++) ctx.lineTo(corners[k].x, corners[k].y);
+          ctx.closePath();
+          ctx.fillStyle = isSel ? "#60a5fa" : isLast ? (isLight ? "#fde68a" : "#d97706") : (isLight ? "#f0e3cc" : "#8b6b4c");
+          ctx.fill();
+
+          if (legalSet.has(`${r},${c}`)) {
+            const mp = this.project([sx, sy, z + 0.001], basis);
+            if (mp) {
+              ctx.fillStyle = "rgba(29, 111, 242, 0.78)";
+              ctx.beginPath();
+              ctx.arc(mp.x, mp.y, Math.max(3, sq * 0.16 * mp.s), 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+          ctx.restore();
+
+          const piece = chess.game.board[r][c];
+          if (piece && !(chess.hiddenSquare && chess.hiddenSquare[0] === r && chess.hiddenSquare[1] === c)) {
+            const dp = this.project([sx, sy, z + 0.02], basis);
+            piecesToDraw.push({
+              depth: dp ? dp.z : 10,
+              pos: [sx, sy, z],
+              piece,
+            });
+          }
+        }
+      }
+
+      // Draw 3D chess pieces sorted back-to-front
+      piecesToDraw.sort((a, b) => b.depth - a.depth);
+      const wMat = { base: [244, 240, 232], cap: [222, 214, 200], ambient: 0.56, diffuse: 0.45, shininess: 44, specStrength: 0.50 };
+      const bMat = { base: [36, 42, 52], cap: [22, 27, 35], ambient: 0.42, diffuse: 0.56, shininess: 40, specStrength: 0.45 };
+
+      for (const item of piecesToDraw) {
+        const isW = item.piece === item.piece.toUpperCase();
+        const t = item.piece.toLowerCase();
+        const h = t === "k" || t === "q" ? sq * 0.95 : t === "p" ? sq * 0.62 : sq * 0.78;
+        const rBase = sq * 0.31;
+        this.drawCylinder3D(
+          item.pos,
+          [item.pos[0], item.pos[1], item.pos[2] + h],
+          rBase, rBase * 0.62, basis,
+          isW ? wMat : bMat,
+          12, true, true
+        );
+        const topProj = this.project([item.pos[0], item.pos[1], item.pos[2] + h + 0.008], basis);
+        if (topProj) {
+          ctx.save();
+          ctx.font = `700 ${Math.max(11, Math.round(sq * 0.58 * topProj.s))}px Segoe UI Symbol, Apple Color Emoji, sans-serif`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = isW ? "#1e293b" : "#f8fafc";
+          ctx.fillText(UNICODE[item.piece] || item.piece, topProj.x, topProj.y);
+          ctx.restore();
+        }
+      }
+    }
+
     drawWorktable(model, basis, trays) {
       const ctx = this.ctx;
       const w = model.tableSize.w * 0.5;
@@ -3084,11 +3283,14 @@ input[type="range"]::-webkit-slider-thumb {
     }
 
     renderScene(state, basis) {
-      const { model, fk, cubes, trays, trail, previewPoints, showPreviewPath, ledColor, gripperOpen, ikTarget, showIkTarget, obstacle, safetyInfo, collision } = state;
+      const { model, fk, cubes, trays, trail, previewPoints, showPreviewPath, ledColor, gripperOpen, ikTarget, showIkTarget, obstacle, safetyInfo, collision, chess } = state;
       const ctx = this.ctx;
 
       if (this.options.showGrid) this.drawGrid(model, basis);
-      this.drawWorktable(model, basis, trays);
+      this.drawWorktable(model, basis, chess && chess.active ? [] : trays);
+      if (chess && chess.active) {
+        this.drawChessBoard3D(model, basis, chess);
+      }
 
       // HRC Safety Zone Rings on floor
       if (this.options.showSafetyZones) {
@@ -3181,29 +3383,49 @@ input[type="range"]::-webkit-slider-thumb {
       // Collect depth-sorted drawables (robot links, joint caps, gripper, cubes, obstacle)
       const drawables = [];
 
-      // Cubes (with shadows drawn beneath)
-      for (const cube of cubes) {
-        const depthProj = this.project(cube.pos, basis);
-        if (!cube.held) {
-          const sp = this.project([cube.pos[0], cube.pos[1], 0.003], basis);
-          if (sp) {
-            ctx.save();
-            ctx.fillStyle = "rgba(0,0,0,0.34)";
-            ctx.beginPath();
-            ctx.ellipse(sp.x, sp.y, cube.size * 0.65 * sp.s, cube.size * 0.42 * sp.s, 0, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
+      // Cubes (hidden when Chess mode is active so board is clear)
+      if (!chess || !chess.active) {
+        for (const cube of cubes) {
+          const depthProj = this.project(cube.pos, basis);
+          if (!cube.held) {
+            const sp = this.project([cube.pos[0], cube.pos[1], 0.003], basis);
+            if (sp) {
+              ctx.save();
+              ctx.fillStyle = "rgba(0,0,0,0.34)";
+              ctx.beginPath();
+              ctx.ellipse(sp.x, sp.y, cube.size * 0.65 * sp.s, cube.size * 0.42 * sp.s, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.restore();
+            }
           }
+          drawables.push({
+            depth: depthProj ? depthProj.z : 10,
+            draw: () => this.drawBox(
+              cube.pos,
+              [cube.size, cube.size, cube.size],
+              basis,
+              { top: cube.color, sideA: cube.color, sideB: cube.color },
+              1.0,
+              cube.yaw || 0
+            ),
+          });
         }
+      }
+
+      // Held chess piece in gripper during cobot's physical move
+      if (chess && chess.active && chess.heldPiecePos && chess.heldPiece) {
+        const hp = this.project(chess.heldPiecePos, basis);
+        const isW = chess.heldPiece === chess.heldPiece.toUpperCase();
         drawables.push({
-          depth: depthProj ? depthProj.z : 10,
-          draw: () => this.drawBox(
-            cube.pos,
-            [cube.size, cube.size, cube.size],
-            basis,
-            { top: cube.color, sideA: cube.color, sideB: cube.color },
-            1.0,
-            cube.yaw || 0
+          depth: hp ? hp.z : 10,
+          draw: () => this.drawCylinder3D(
+            chess.heldPiecePos,
+            [chess.heldPiecePos[0], chess.heldPiecePos[1], chess.heldPiecePos[2] + chess.sqSizeM * 0.72],
+            chess.sqSizeM * 0.28, chess.sqSizeM * 0.18, basis,
+            isW
+              ? { base: [244, 240, 232], cap: [222, 214, 200], ambient: 0.56, diffuse: 0.45, shininess: 44, specStrength: 0.50 }
+              : { base: [36, 42, 52], cap: [22, 27, 35], ambient: 0.42, diffuse: 0.56, shininess: 40, specStrength: 0.45 },
+            12, true, true
           ),
         });
       }
@@ -5388,12 +5610,421 @@ JOINT 0 -18 -76 94 90 0
 
 </script>
   <script>
+(function (global) {
+  "use strict";
+
+  // Piece encoding: uppercase = White ('P','N','B','R','Q','K'), lowercase = Black ('p','n','b','r','q','k'), null = empty
+  const PIECE_VALUES = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
+  const UNICODE = {
+    K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙",
+    k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟",
+  };
+
+  // Positional bonuses (from White's perspective, row 0 = rank 8, row 7 = rank 1)
+  const PST_PAWN = [
+    [0,  0,  0,  0,  0,  0,  0,  0],
+    [50, 50, 50, 50, 50, 50, 50, 50],
+    [10, 10, 20, 30, 30, 20, 10, 10],
+    [5,  5, 10, 25, 25, 10,  5,  5],
+    [0,  0,  0, 20, 20,  0,  0,  0],
+    [5, -5,-10,  0,  0,-10, -5,  5],
+    [5, 10, 10,-20,-20, 10, 10,  5],
+    [0,  0,  0,  0,  0,  0,  0,  0],
+  ];
+  const PST_KNIGHT = [
+    [-50,-40,-30,-30,-30,-30,-40,-50],
+    [-40,-20,  0,  0,  0,  0,-20,-40],
+    [-30,  0, 10, 15, 15, 10,  0,-30],
+    [-30,  5, 15, 20, 20, 15,  5,-30],
+    [-30,  0, 15, 20, 20, 15,  0,-30],
+    [-30,  5, 10, 15, 15, 10,  5,-30],
+    [-40,-20,  0,  5,  5,  0,-20,-40],
+    [-50,-40,-30,-30,-30,-30,-40,-50],
+  ];
+  const PST_CENTER = [
+    [-20,-10,-10,-10,-10,-10,-10,-20],
+    [-10,  0,  0,  0,  0,  0,  0,-10],
+    [-10,  0,  5, 10, 10,  5,  0,-10],
+    [-10,  5,  5, 10, 10,  5,  5,-10],
+    [-10,  0, 10, 10, 10, 10,  0,-10],
+    [-10, 10, 10, 10, 10, 10, 10,-10],
+    [-10,  5,  0,  0,  0,  0,  5,-10],
+    [-20,-10,-10,-10,-10,-10,-10,-20],
+  ];
+
+  function isWhite(p) { return p !== null && p === p.toUpperCase(); }
+  function isBlack(p) { return p !== null && p === p.toLowerCase(); }
+  function pieceColor(p) { return p === null ? null : (isWhite(p) ? "w" : "b"); }
+
+  function squareName(r, c) {
+    return "abcdefgh"[c] + (8 - r);
+  }
+
+  class ChessGame {
+    constructor() {
+      this.reset();
+    }
+
+    reset() {
+      this.board = [
+        ["r", "n", "b", "q", "k", "b", "n", "r"],
+        ["p", "p", "p", "p", "p", "p", "p", "p"],
+        [null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null],
+        ["P", "P", "P", "P", "P", "P", "P", "P"],
+        ["R", "N", "B", "Q", "K", "B", "N", "R"],
+      ];
+      this.turn = "w";
+      this.castling = { K: true, Q: true, k: true, q: true };
+      this.ep = null; // [r, c]
+      this.history = [];
+      this.capturedWhite = [];
+      this.capturedBlack = [];
+    }
+
+    cloneState() {
+      return {
+        board: this.board.map((row) => row.slice()),
+        turn: this.turn,
+        castling: Object.assign({}, this.castling),
+        ep: this.ep ? this.ep.slice() : null,
+      };
+    }
+
+    restoreState(st) {
+      this.board = st.board.map((row) => row.slice());
+      this.turn = st.turn;
+      this.castling = Object.assign({}, st.castling);
+      this.ep = st.ep ? st.ep.slice() : null;
+    }
+
+    inBounds(r, c) {
+      return r >= 0 && r < 8 && c >= 0 && c < 8;
+    }
+
+    findKing(color) {
+      const target = color === "w" ? "K" : "k";
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          if (this.board[r][c] === target) return [r, c];
+        }
+      }
+      return null;
+    }
+
+    isSquareAttacked(r, c, byColor) {
+      const b = this.board;
+      // Pawns
+      const pawnDir = byColor === "w" ? 1 : -1;
+      const pawnChar = byColor === "w" ? "P" : "p";
+      for (const dc of [-1, 1]) {
+        const pr = r + pawnDir, pc = c + dc;
+        if (this.inBounds(pr, pc) && b[pr][pc] === pawnChar) return true;
+      }
+      // Knights
+      const nChar = byColor === "w" ? "N" : "n";
+      for (const [dr, dc] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) {
+        const nr = r + dr, nc = c + dc;
+        if (this.inBounds(nr, nc) && b[nr][nc] === nChar) return true;
+      }
+      // Kings
+      const kChar = byColor === "w" ? "K" : "k";
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          if (dr === 0 && dc === 0) continue;
+          const kr = r + dr, kc = c + dc;
+          if (this.inBounds(kr, kc) && b[kr][kc] === kChar) return true;
+        }
+      }
+      // Orthogonals (R, Q)
+      const rChar = byColor === "w" ? "R" : "r";
+      const qChar = byColor === "w" ? "Q" : "q";
+      for (const [dr, dc] of [[-1,0],[1,0],[0,-1],[0,1]]) {
+        let nr = r + dr, nc = c + dc;
+        while (this.inBounds(nr, nc)) {
+          const p = b[nr][nc];
+          if (p) {
+            if (p === rChar || p === qChar) return true;
+            break;
+          }
+          nr += dr; nc += dc;
+        }
+      }
+      // Diagonals (B, Q)
+      const bChar = byColor === "w" ? "B" : "b";
+      for (const [dr, dc] of [[-1,-1],[-1,1],[1,-1],[1,1]]) {
+        let nr = r + dr, nc = c + dc;
+        while (this.inBounds(nr, nc)) {
+          const p = b[nr][nc];
+          if (p) {
+            if (p === bChar || p === qChar) return true;
+            break;
+          }
+          nr += dr; nc += dc;
+        }
+      }
+      return false;
+    }
+
+    inCheck(color) {
+      const k = this.findKing(color);
+      if (!k) return false;
+      return this.isSquareAttacked(k[0], k[1], color === "w" ? "b" : "w");
+    }
+
+    generatePseudoMoves(color) {
+      const b = this.board;
+      const moves = [];
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = b[r][c];
+          if (!p || pieceColor(p) !== color) continue;
+          const type = p.toLowerCase();
+
+          if (type === "p") {
+            const dir = color === "w" ? -1 : 1;
+            const startRow = color === "w" ? 6 : 1;
+            const promoRow = color === "w" ? 0 : 7;
+            if (this.inBounds(r + dir, c) && !b[r + dir][c]) {
+              moves.push({ from: [r, c], to: [r + dir, c], promo: (r + dir === promoRow) ? (color === "w" ? "Q" : "q") : null });
+              if (r === startRow && !b[r + 2 * dir][c]) {
+                moves.push({ from: [r, c], to: [r + 2 * dir, c], doublePawn: true });
+              }
+            }
+            for (const dc of [-1, 1]) {
+              const nr = r + dir, nc = c + dc;
+              if (!this.inBounds(nr, nc)) continue;
+              const target = b[nr][nc];
+              if (target && pieceColor(target) !== color) {
+                moves.push({ from: [r, c], to: [nr, nc], capture: target, promo: (nr === promoRow) ? (color === "w" ? "Q" : "q") : null });
+              } else if (this.ep && this.ep[0] === nr && this.ep[1] === nc) {
+                moves.push({ from: [r, c], to: [nr, nc], enPassant: true, capture: b[r][nc] });
+              }
+            }
+          } else if (type === "n") {
+            for (const [dr, dc] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) {
+              const nr = r + dr, nc = c + dc;
+              if (!this.inBounds(nr, nc)) continue;
+              const t = b[nr][nc];
+              if (!t || pieceColor(t) !== color) moves.push({ from: [r, c], to: [nr, nc], capture: t || null });
+            }
+          } else if (type === "b" || type === "r" || type === "q") {
+            const dirs = type === "b"
+              ? [[-1,-1],[-1,1],[1,-1],[1,1]]
+              : type === "r"
+                ? [[-1,0],[1,0],[0,-1],[0,1]]
+                : [[-1,-1],[-1,1],[1,-1],[1,1],[-1,0],[1,0],[0,-1],[0,1]];
+            for (const [dr, dc] of dirs) {
+              let nr = r + dr, nc = c + dc;
+              while (this.inBounds(nr, nc)) {
+                const t = b[nr][nc];
+                if (!t) {
+                  moves.push({ from: [r, c], to: [nr, nc] });
+                } else {
+                  if (pieceColor(t) !== color) moves.push({ from: [r, c], to: [nr, nc], capture: t });
+                  break;
+                }
+                nr += dr; nc += dc;
+              }
+            }
+          } else if (type === "k") {
+            for (let dr = -1; dr <= 1; dr++) {
+              for (let dc = -1; dc <= 1; dc++) {
+                if (dr === 0 && dc === 0) continue;
+                const nr = r + dr, nc = c + dc;
+                if (!this.inBounds(nr, nc)) continue;
+                const t = b[nr][nc];
+                if (!t || pieceColor(t) !== color) moves.push({ from: [r, c], to: [nr, nc], capture: t || null });
+              }
+            }
+            // Castling
+            const opp = color === "w" ? "b" : "w";
+            const row = color === "w" ? 7 : 0;
+            if (r === row && c === 4 && !this.isSquareAttacked(row, 4, opp)) {
+              const kFlag = color === "w" ? "K" : "k";
+              const qFlag = color === "w" ? "Q" : "q";
+              if (this.castling[kFlag] && !b[row][5] && !b[row][6] &&
+                  !this.isSquareAttacked(row, 5, opp) && !this.isSquareAttacked(row, 6, opp)) {
+                moves.push({ from: [row, 4], to: [row, 6], castle: "K" });
+              }
+              if (this.castling[qFlag] && !b[row][3] && !b[row][2] && !b[row][1] &&
+                  !this.isSquareAttacked(row, 3, opp) && !this.isSquareAttacked(row, 2, opp)) {
+                moves.push({ from: [row, 4], to: [row, 2], castle: "Q" });
+              }
+            }
+          }
+        }
+      }
+      return moves;
+    }
+
+    applyRawMove(m) {
+      const b = this.board;
+      const [fr, fc] = m.from;
+      const [tr, tc] = m.to;
+      const piece = b[fr][fc];
+      const color = pieceColor(piece);
+
+      b[tr][tc] = m.promo || piece;
+      b[fr][fc] = null;
+
+      if (m.enPassant) {
+        b[fr][tc] = null;
+      }
+      if (m.castle === "K") {
+        b[tr][5] = b[tr][7];
+        b[tr][7] = null;
+      } else if (m.castle === "Q") {
+        b[tr][3] = b[tr][0];
+        b[tr][0] = null;
+      }
+
+      // Update castling rights
+      if (piece === "K") { this.castling.K = false; this.castling.Q = false; }
+      if (piece === "k") { this.castling.k = false; this.castling.q = false; }
+      if (fr === 7 && fc === 0 || tr === 7 && tc === 0) this.castling.Q = false;
+      if (fr === 7 && fc === 7 || tr === 7 && tc === 7) this.castling.K = false;
+      if (fr === 0 && fc === 0 || tr === 0 && tc === 0) this.castling.q = false;
+      if (fr === 0 && fc === 7 || tr === 0 && tc === 7) this.castling.k = false;
+
+      this.ep = m.doublePawn ? [(fr + tr) / 2, fc] : null;
+      this.turn = color === "w" ? "b" : "w";
+    }
+
+    getLegalMoves(color = this.turn) {
+      const pseudo = this.generatePseudoMoves(color);
+      const legal = [];
+      for (const m of pseudo) {
+        const snap = this.cloneState();
+        this.applyRawMove(m);
+        if (!this.inCheck(color)) {
+          legal.push(m);
+        }
+        this.restoreState(snap);
+      }
+      return legal;
+    }
+
+    makeMove(m) {
+      const piece = this.board[m.from[0]][m.from[1]];
+      if (m.capture) {
+        if (isWhite(m.capture)) this.capturedWhite.push(m.capture);
+        else this.capturedBlack.push(m.capture);
+      }
+      this.applyRawMove(m);
+      const notation = `${UNICODE[piece] || ""} ${squareName(m.from[0], m.from[1])}${m.capture ? "×" : "→"}${squareName(m.to[0], m.to[1])}${m.promo ? "=" + m.promo.toUpperCase() : ""}`;
+      this.history.push({ move: m, notation, piece });
+      return notation;
+    }
+
+    getStatus() {
+      const legal = this.getLegalMoves(this.turn);
+      const check = this.inCheck(this.turn);
+      if (legal.length === 0) {
+        if (check) {
+          return { over: true, result: this.turn === "w" ? "Black (Cobot) wins by Checkmate!" : "You win by Checkmate!", check: true };
+        }
+        return { over: true, result: "Draw by Stalemate!", check: false };
+      }
+      return { over: false, result: check ? "Check!" : "", check };
+    }
+
+    evaluate() {
+      let score = 0;
+      const b = this.board;
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = b[r][c];
+          if (!p) continue;
+          const w = isWhite(p);
+          const t = p.toLowerCase();
+          let val = PIECE_VALUES[t] || 0;
+          const pr = w ? r : 7 - r;
+          if (t === "p") val += PST_PAWN[pr][c];
+          else if (t === "n") val += PST_KNIGHT[pr][c];
+          else if (t === "b" || t === "q") val += PST_CENTER[pr][c];
+          score += w ? -val : val; // Positive favors Black (Cobot AI)
+        }
+      }
+      return score;
+    }
+
+    chooseBestMove(depth = 2) {
+      const moves = this.getLegalMoves(this.turn);
+      if (moves.length === 0) return null;
+      // Order captures first for better alpha-beta pruning
+      moves.sort((a, b) => (b.capture ? PIECE_VALUES[b.capture.toLowerCase()] : 0) - (a.capture ? PIECE_VALUES[a.capture.toLowerCase()] : 0));
+
+      const maximizing = this.turn === "b";
+      let bestMove = moves[0];
+      let bestScore = maximizing ? -Infinity : Infinity;
+
+      const alphabeta = (d, alpha, beta, isMax) => {
+        const legal = this.getLegalMoves(this.turn);
+        if (legal.length === 0) {
+          if (this.inCheck(this.turn)) return isMax ? -100000 - d : 100000 + d;
+          return 0;
+        }
+        if (d === 0) return this.evaluate();
+
+        legal.sort((a, b) => (b.capture ? PIECE_VALUES[b.capture.toLowerCase()] : 0) - (a.capture ? PIECE_VALUES[a.capture.toLowerCase()] : 0));
+        if (isMax) {
+          let v = -Infinity;
+          for (const m of legal) {
+            const snap = this.cloneState();
+            this.applyRawMove(m);
+            v = Math.max(v, alphabeta(d - 1, alpha, beta, false));
+            this.restoreState(snap);
+            alpha = Math.max(alpha, v);
+            if (beta <= alpha) break;
+          }
+          return v;
+        } else {
+          let v = Infinity;
+          for (const m of legal) {
+            const snap = this.cloneState();
+            this.applyRawMove(m);
+            v = Math.min(v, alphabeta(d - 1, alpha, beta, true));
+            this.restoreState(snap);
+            beta = Math.min(beta, v);
+            if (beta <= alpha) break;
+          }
+          return v;
+        }
+      };
+
+      for (const m of moves) {
+        const snap = this.cloneState();
+        this.applyRawMove(m);
+        const val = alphabeta(depth - 1, -Infinity, Infinity, !maximizing);
+        this.restoreState(snap);
+        if (maximizing ? val > bestScore : val < bestScore) {
+          bestScore = val;
+          bestMove = m;
+        }
+      }
+      return bestMove;
+    }
+  }
+
+  global.NovaChess = {
+    UNICODE,
+    squareName,
+    ChessGame,
+  };
+})(typeof window !== "undefined" ? window : globalThis);
+
+</script>
+  <script>
 (function () {
   "use strict";
 
   const K = window.NovaKinematics;
   const SR = window.NovaScriptRunner;
   const NB = window.NovaBlockly;
+  const NC = window.NovaChess;
   const canvas = document.getElementById("simCanvas");
   let blocklyWs = null;
   const renderer = new window.NovaRenderer(canvas);
@@ -5540,6 +6171,283 @@ JOINT 0 -18 -76 94 90 0
   const velMetersEl = $("velMeters");
   const eventLogEl = $("eventLog");
   const scriptConsoleEl = $("scriptConsole");
+
+  // Chess vs Cobot State
+  const chessState = {
+    active: false,
+    game: NC ? new NC.ChessGame() : null,
+    selected: null,
+    legalTargets: [],
+    lastMove: null,
+    thinking: false,
+    cobotBusy: false,
+    heldPiece: null,
+    heldPiecePos: null,
+    hiddenSquare: null,
+    center: [0.29, 0.0],
+    sqSizeM: 0.044,
+    queue: [],
+  };
+
+  function getChessBoardMetrics() {
+    const sqSizeM = model.id === "nova2" ? 0.044 : 0.058;
+    const center = [model.reachM * 0.48, 0.0];
+    chessState.sqSizeM = sqSizeM;
+    chessState.center = center;
+    return { sqSizeM, center };
+  }
+
+  function chessSquareToWorld(r, c) {
+    const { sqSizeM, center } = getChessBoardMetrics();
+    return [
+      center[0] + (r - 3.5) * sqSizeM,
+      center[1] + (c - 3.5) * sqSizeM,
+      0.004,
+    ];
+  }
+
+  function renderChess2D() {
+    const boardEl = $("chessBoard2D");
+    if (!boardEl || !chessState.game) return;
+    boardEl.innerHTML = "";
+    const g = chessState.game;
+    const legalSet = new Set(chessState.legalTargets.map(([r, c]) => `${r},${c}`));
+
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        const isLight = (r + c) % 2 === 0;
+        const isSel = chessState.selected && chessState.selected[0] === r && chessState.selected[1] === c;
+        const isLast = chessState.lastMove && (
+          (chessState.lastMove.from[0] === r && chessState.lastMove.from[1] === c) ||
+          (chessState.lastMove.to[0] === r && chessState.lastMove.to[1] === c)
+        );
+        const p = g.board[r][c];
+        let cls = `chess-sq ${isLight ? "light" : "dark"}`;
+        if (isSel) cls += " sel";
+        else if (isLast) cls += " last";
+        if (legalSet.has(`${r},${c}`)) cls += " legal";
+        if (p) cls += p === p.toUpperCase() ? " piece-w" : " piece-b";
+        btn.className = cls;
+        btn.textContent = p ? NC.UNICODE[p] : "";
+        btn.addEventListener("click", () => handleChessSquareClick(r, c));
+        boardEl.appendChild(btn);
+      }
+    }
+
+    const status = g.getStatus();
+    if (status.over) {
+      $("chessTurnBadge").textContent = "OVER";
+      $("chessStatus").textContent = status.result;
+    } else if (!chessState.active) {
+      $("chessTurnBadge").textContent = "OFF";
+      $("chessStatus").textContent = 'Click "Start Chess" to place the 3D chessboard on the table.';
+    } else if (chessState.cobotBusy || chessState.thinking) {
+      $("chessTurnBadge").textContent = "COBOT";
+      $("chessStatus").textContent = "Cobot (Black) is moving its piece...";
+    } else {
+      $("chessTurnBadge").textContent = g.turn === "w" ? "YOUR TURN" : "BLACK";
+      $("chessStatus").textContent = status.check ? "Check! Your move (White)." : "Your move (White) — click a piece & destination.";
+    }
+
+    const histEl = $("chessHistory");
+    if (histEl) {
+      const items = g.history.slice().reverse().slice(0, 24);
+      histEl.innerHTML = items.map((h, i) => {
+        const num = g.history.length - i;
+        return `<div class="log-entry"><span class="ts">#${num}</span>${h.notation}</div>`;
+      }).join("");
+    }
+  }
+
+  function startChessGame() {
+    if (!chessState.game) return;
+    stopProgram(false);
+    chessState.active = true;
+    chessState.game.reset();
+    chessState.selected = null;
+    chessState.legalTargets = [];
+    chessState.lastMove = null;
+    chessState.thinking = false;
+    chessState.cobotBusy = false;
+    chessState.heldPiece = null;
+    chessState.heldPiecePos = null;
+    chessState.hiddenSquare = null;
+    chessState.queue = [];
+    getChessBoardMetrics();
+    moveJointsTo(model.presetsDeg.home);
+    renderChess2D();
+    logEvent("Started 3D Chess match (You = White, Nova Cobot = Black).", "ok");
+    showToast("Chess started! Click any White piece on the 2D or 3D board.");
+  }
+
+  function handleChessSquareClick(r, c) {
+    if (!chessState.active || !chessState.game) return;
+    if (chessState.thinking || chessState.cobotBusy) return;
+    if (eStop || !robotEnabled) { showToast("Robot disabled or E-Stop active."); return; }
+
+    const g = chessState.game;
+    if (g.turn !== "w" || g.getStatus().over) return;
+
+    const legalMoves = g.getLegalMoves("w");
+    // Check if clicking a legal target for currently selected piece
+    if (chessState.selected) {
+      const move = legalMoves.find((m) =>
+        m.from[0] === chessState.selected[0] &&
+        m.from[1] === chessState.selected[1] &&
+        m.to[0] === r && m.to[1] === c
+      );
+      if (move) {
+        const notation = g.makeMove(move);
+        chessState.selected = null;
+        chessState.legalTargets = [];
+        chessState.lastMove = move;
+        logEvent(`You played ${notation}`);
+        renderChess2D();
+
+        const st = g.getStatus();
+        if (st.over) {
+          showToast(st.result, 4000);
+          return;
+        }
+        // Trigger Cobot AI reply
+        chessState.thinking = true;
+        renderChess2D();
+        setTimeout(() => runCobotChessReply(), 90);
+        return;
+      }
+    }
+
+    // Select a White piece
+    const p = g.board[r][c];
+    if (p && p === p.toUpperCase()) {
+      chessState.selected = [r, c];
+      chessState.legalTargets = legalMoves
+        .filter((m) => m.from[0] === r && m.from[1] === c)
+        .map((m) => m.to);
+      renderChess2D();
+    } else {
+      chessState.selected = null;
+      chessState.legalTargets = [];
+      renderChess2D();
+    }
+  }
+
+  function runCobotChessReply() {
+    if (!chessState.active || !chessState.game) return;
+    const g = chessState.game;
+    const depth = parseInt($("selChessDepth").value, 10) || 2;
+    const aiMove = g.chooseBestMove(depth);
+    chessState.thinking = false;
+    if (!aiMove) {
+      renderChess2D();
+      return;
+    }
+
+    const movingPiece = g.board[aiMove.from[0]][aiMove.from[1]];
+    const capturedPiece = aiMove.capture || null;
+    const fromWorld = chessSquareToWorld(aiMove.from[0], aiMove.from[1]);
+    const toWorld = chessSquareToWorld(aiMove.to[0], aiMove.to[1]);
+    const gravePos = [
+      chessState.center[0] - chessState.sqSizeM * 2.5,
+      chessState.center[1] - chessState.sqSizeM * 4.8,
+      0.01,
+    ];
+    const hoverZ = 0.14;
+    const pickZ = 0.032;
+    const downEul = [180, 0, 0];
+
+    const ikQ = (xyz, seed) => K.inverseKinematics(model, xyz, downEul, seed).qDeg;
+    let seed = jointsDeg.slice();
+    const q = [];
+
+    // 1) If capturing, physically remove White's piece first
+    if (capturedPiece) {
+      const qCapHi = ikQ([toWorld[0], toWorld[1], hoverZ], seed); seed = qCapHi;
+      const qCapLo = ikQ([toWorld[0], toWorld[1], pickZ], seed); seed = qCapLo;
+      const qGrvHi = ikQ([gravePos[0], gravePos[1], hoverZ], seed); seed = qGrvHi;
+      const qGrvLo = ikQ([gravePos[0], gravePos[1], pickZ], seed); seed = qGrvLo;
+      q.push(
+        { type: "grip", val: 1.0, wait: 0.06 },
+        { type: "move", q: qCapHi, dur: 0.45 },
+        { type: "move", q: qCapLo, dur: 0.25 },
+        { type: "grab", piece: capturedPiece, hideSq: aiMove.to, wait: 0.12 },
+        { type: "move", q: qCapHi, dur: 0.25 },
+        { type: "move", q: qGrvHi, dur: 0.45 },
+        { type: "move", q: qGrvLo, dur: 0.22 },
+        { type: "drop", wait: 0.10 },
+        { type: "move", q: qGrvHi, dur: 0.22 }
+      );
+    }
+
+    // 2) Pick Black's piece from `from` and place at `to`
+    const qSrcHi = ikQ([fromWorld[0], fromWorld[1], hoverZ], seed); seed = qSrcHi;
+    const qSrcLo = ikQ([fromWorld[0], fromWorld[1], pickZ], seed); seed = qSrcLo;
+    const qDstHi = ikQ([toWorld[0], toWorld[1], hoverZ], seed); seed = qDstHi;
+    const qDstLo = ikQ([toWorld[0], toWorld[1], pickZ], seed); seed = qDstLo;
+
+    // Apply move to game logic immediately while hiding source square until dropped
+    const notation = g.makeMove(aiMove);
+    chessState.lastMove = aiMove;
+    chessState.hiddenSquare = aiMove.to; // hide at destination until cobot drops it there
+    chessState.cobotBusy = true;
+    program = "chess";
+    renderChess2D();
+
+    q.push(
+      { type: "grip", val: 1.0, wait: 0.06 },
+      { type: "move", q: qSrcHi, dur: 0.45 },
+      { type: "move", q: qSrcLo, dur: 0.25 },
+      { type: "grab", piece: movingPiece, wait: 0.12 },
+      { type: "move", q: qSrcHi, dur: 0.25 },
+      { type: "move", q: qDstHi, dur: 0.48 },
+      { type: "move", q: qDstLo, dur: 0.25 },
+      { type: "drop", reveal: true, wait: 0.12 },
+      { type: "move", q: qDstHi, dur: 0.25 },
+      { type: "move", q: model.presetsDeg.home, dur: 0.45 },
+      { type: "done", notation }
+    );
+
+    chessState.queue = q;
+    stepChessQueue();
+  }
+
+  function stepChessQueue() {
+    if (program !== "chess") return;
+    if (chessState.queue.length === 0) {
+      chessState.cobotBusy = false;
+      program = null;
+      renderChess2D();
+      return;
+    }
+    const step = chessState.queue.shift();
+    if (step.type === "grip") {
+      gripperTarget = step.val;
+      waitTimer = step.wait || 0.08;
+    } else if (step.type === "move") {
+      moveJointsTo(step.q, step.dur, () => stepChessQueue());
+    } else if (step.type === "grab") {
+      gripperTarget = 0.25;
+      chessState.heldPiece = step.piece;
+      if (step.hideSq) chessState.hiddenSquare = step.hideSq;
+      waitTimer = step.wait || 0.12;
+    } else if (step.type === "drop") {
+      gripperTarget = 1.0;
+      chessState.heldPiece = null;
+      chessState.heldPiecePos = null;
+      if (step.reveal) chessState.hiddenSquare = null;
+      waitTimer = step.wait || 0.12;
+    } else if (step.type === "done") {
+      chessState.cobotBusy = false;
+      chessState.hiddenSquare = null;
+      program = null;
+      logEvent(`Cobot played ${step.notation}`, "ok");
+      renderChess2D();
+      const st = chessState.game.getStatus();
+      if (st.over) showToast(st.result, 4500);
+    }
+  }
 
   // --- Utilities ---
   function logEvent(msg, level = "info") {
@@ -6388,6 +7296,7 @@ JOINT 0 -18 -76 94 90 0
     buildIkSliders();
     renderDhTable();
     resetCubes();
+    renderChess2D();
     syncIkFromCurrentTcp();
     renderer.setPresetView("iso", model.reachM);
 
@@ -6693,6 +7602,14 @@ JOINT 0 -18 -76 94 90 0
       });
     });
 
+    // Chess vs Cobot Controls
+    if ($("btnStartChess")) {
+      $("btnStartChess").addEventListener("click", startChessGame);
+    }
+    if ($("btnResetChess")) {
+      $("btnResetChess").addEventListener("click", startChessGame);
+    }
+
     // Programs
     $("btnDemoPickPlace").addEventListener("click", startPickAndPlace);
     $("btnDemoCircle").addEventListener("click", startCircleDemo);
@@ -6838,14 +7755,29 @@ JOINT 0 -18 -76 94 90 0
     canvas.addEventListener("pointerup", (e) => {
       dragging = false;
       canvas.releasePointerCapture(e.pointerId);
-      if (!dragMoved && ctrlMode === "ik" && e.button === 0) {
-        const rect = canvas.getBoundingClientRect();
-        const hit = renderer.screenToPlane(e.clientX - rect.left, e.clientY - rect.top, 0.14);
-        if (hit && Math.hypot(hit[0], hit[1]) < model.reachM * 1.15) {
-          ikTarget.pos = [hit[0], hit[1], Math.max(0.08, parseFloat(ikInputEls.z.value) / 1000)];
-          ikTarget.eulerDeg = [180, 0, 0];
-          updateIkUI();
-          commandIkMove(true);
+      if (!dragMoved && !dragTeachMode && e.button === 0) {
+        if (chessState.active) {
+          const rect = canvas.getBoundingClientRect();
+          const hit = renderer.screenToPlane(e.clientX - rect.left, e.clientY - rect.top, 0.004);
+          if (hit) {
+            const { sqSizeM, center } = getChessBoardMetrics();
+            const r = Math.floor((hit[0] - center[0]) / sqSizeM + 4);
+            const c = Math.floor((hit[1] - center[1]) / sqSizeM + 4);
+            if (r >= 0 && r < 8 && c >= 0 && c < 8) {
+              handleChessSquareClick(r, c);
+              return;
+            }
+          }
+        }
+        if (ctrlMode === "ik") {
+          const rect = canvas.getBoundingClientRect();
+          const hit = renderer.screenToPlane(e.clientX - rect.left, e.clientY - rect.top, 0.14);
+          if (hit && Math.hypot(hit[0], hit[1]) < model.reachM * 1.15) {
+            ikTarget.pos = [hit[0], hit[1], Math.max(0.08, parseFloat(ikInputEls.z.value) / 1000)];
+            ikTarget.eulerDeg = [180, 0, 0];
+            updateIkUI();
+            commandIkMove(true);
+          }
         }
       }
     });
@@ -6956,6 +7888,7 @@ JOINT 0 -18 -76 94 90 0
         waitTimer -= effDt;
         if (waitTimer <= 0) {
           if (program === "pickplace") runNextTask();
+          else if (program === "chess") stepChessQueue();
           else if (program === "script" && scriptState.pendingAfterWait) {
             const fn = scriptState.pendingAfterWait;
             scriptState.pendingAfterWait = null;
@@ -7032,10 +7965,13 @@ JOINT 0 -18 -76 94 90 0
     const tcpPos = K.mat4Pos(fk.tcp);
     const tcpEuler = K.mat4ToEulerDeg(fk.tcp);
 
-    // Update held cube position in TCP frame
+    // Update held cube or chess piece position in TCP frame
     if (heldCube) {
       heldCube.pos = K.transformPoint(fk.tcp, [0, 0, 0.008]);
       heldCube.yaw = Math.atan2(fk.tcp[4], fk.tcp[0]);
+    }
+    if (chessState.heldPiece) {
+      chessState.heldPiecePos = K.transformPoint(fk.tcp, [0, 0, 0.006]);
     }
 
     // Joint velocities & TCP speed
@@ -7126,6 +8062,7 @@ JOINT 0 -18 -76 94 90 0
       obstacle,
       safetyInfo,
       collision: collisionState,
+      chess: chessState,
     });
 
     requestAnimationFrame(tick);
@@ -7138,6 +8075,7 @@ JOINT 0 -18 -76 94 90 0
     buildVelMeters();
     renderDhTable();
     resetCubes();
+    renderChess2D();
     syncIkFromCurrentTcp();
     renderer.setPresetView("iso", model.reachM);
     wireUI();

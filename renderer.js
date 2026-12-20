@@ -223,6 +223,118 @@
       ctx.restore();
     }
 
+    drawChessBoard3D(model, basis, chess) {
+      const ctx = this.ctx;
+      const sq = chess.sqSizeM;
+      const cx = chess.center[0];
+      const cy = chess.center[1];
+      const x0 = cx - 4 * sq;
+      const y0 = cy - 4 * sq;
+      const z = 0.002;
+
+      // Board outer frame
+      this.drawBox(
+        [cx, cy, -0.002],
+        [sq * 8.4, sq * 8.4, 0.008],
+        basis,
+        { top: "#5c4028", sideA: "#3e2b1a", sideB: "#2d1e12" },
+        1.0
+      );
+
+      const legalSet = new Set((chess.legalTargets || []).map(([r, c]) => `${r},${c}`));
+      const UNICODE = global.NovaChess ? global.NovaChess.UNICODE : {};
+      const piecesToDraw = [];
+
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          // Row 7 (White rank 1) is closest to robot/front (-x? No, robot is at x=0 facing +x; put White on +x or -y? Let's put White at r=7 -> x = cx + 3.5*sq facing -x, or r=7 at y=-3.5*sq so White faces user from +x/-y!)
+          // Standard top-down view from Iso (-0.78 rad): +x is back-right, -y is front-left.
+          // Map row r (0..7) -> X from (cx + 3.5*sq) down to (cx - 3.5*sq) so Black (r=0) is near robot/far, White (r=7) is near user? Wait:
+          // At az = -0.78: eye is at (+x*cos(-0.78), +y*sin(-0.78)) = (+x, -y). Wait: target is [0.16, 0, 0.24], eye = target + dist*cosE*(cos(-0.78), sin(-0.78)) = (+0.7, -0.7)!
+          // So (+x, -y) is CLOSEST to camera, and (-x, +y) is FARTHEST!
+          // Let's map col c (0..7) along +y (left-to-right from camera!) and row r (0..7) along +x? Let's check:
+          // From eye at (+0.7, -0.7) looking toward (0,0): camera RIGHT vector is (+0.7, +0.7)!
+          // So +x goes slightly right-back, +y goes right-front.
+          // If c (a..h) goes along +y (cy - 3.5*sq .. cy + 3.5*sq) and r (8..1) goes from cx - 3.5*sq (Black, near robot) to cx + 3.5*sq (White, front), then White pieces sit at the front of the table and Black pieces sit near the robot!
+          const sx = cx + (r - 3.5) * sq;
+          const sy = cy + (c - 3.5) * sq;
+          const hx = sq * 0.5;
+          const corners = [
+            [sx - hx, sy - hx, z],
+            [sx + hx, sy - hx, z],
+            [sx + hx, sy + hx, z],
+            [sx - hx, sy + hx, z],
+          ].map((p) => this.project(p, basis));
+          if (!corners.every(Boolean)) continue;
+
+          const isLight = (r + c) % 2 === 0;
+          const isSel = chess.selected && chess.selected[0] === r && chess.selected[1] === c;
+          const isLast = chess.lastMove && (
+            (chess.lastMove.from[0] === r && chess.lastMove.from[1] === c) ||
+            (chess.lastMove.to[0] === r && chess.lastMove.to[1] === c)
+          );
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(corners[0].x, corners[0].y);
+          for (let k = 1; k < 4; k++) ctx.lineTo(corners[k].x, corners[k].y);
+          ctx.closePath();
+          ctx.fillStyle = isSel ? "#60a5fa" : isLast ? (isLight ? "#fde68a" : "#d97706") : (isLight ? "#f0e3cc" : "#8b6b4c");
+          ctx.fill();
+
+          if (legalSet.has(`${r},${c}`)) {
+            const mp = this.project([sx, sy, z + 0.001], basis);
+            if (mp) {
+              ctx.fillStyle = "rgba(29, 111, 242, 0.78)";
+              ctx.beginPath();
+              ctx.arc(mp.x, mp.y, Math.max(3, sq * 0.16 * mp.s), 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+          ctx.restore();
+
+          const piece = chess.game.board[r][c];
+          if (piece && !(chess.hiddenSquare && chess.hiddenSquare[0] === r && chess.hiddenSquare[1] === c)) {
+            const dp = this.project([sx, sy, z + 0.02], basis);
+            piecesToDraw.push({
+              depth: dp ? dp.z : 10,
+              pos: [sx, sy, z],
+              piece,
+            });
+          }
+        }
+      }
+
+      // Draw 3D chess pieces sorted back-to-front
+      piecesToDraw.sort((a, b) => b.depth - a.depth);
+      const wMat = { base: [244, 240, 232], cap: [222, 214, 200], ambient: 0.56, diffuse: 0.45, shininess: 44, specStrength: 0.50 };
+      const bMat = { base: [36, 42, 52], cap: [22, 27, 35], ambient: 0.42, diffuse: 0.56, shininess: 40, specStrength: 0.45 };
+
+      for (const item of piecesToDraw) {
+        const isW = item.piece === item.piece.toUpperCase();
+        const t = item.piece.toLowerCase();
+        const h = t === "k" || t === "q" ? sq * 0.95 : t === "p" ? sq * 0.62 : sq * 0.78;
+        const rBase = sq * 0.31;
+        this.drawCylinder3D(
+          item.pos,
+          [item.pos[0], item.pos[1], item.pos[2] + h],
+          rBase, rBase * 0.62, basis,
+          isW ? wMat : bMat,
+          12, true, true
+        );
+        const topProj = this.project([item.pos[0], item.pos[1], item.pos[2] + h + 0.008], basis);
+        if (topProj) {
+          ctx.save();
+          ctx.font = `700 ${Math.max(11, Math.round(sq * 0.58 * topProj.s))}px Segoe UI Symbol, Apple Color Emoji, sans-serif`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = isW ? "#1e293b" : "#f8fafc";
+          ctx.fillText(UNICODE[item.piece] || item.piece, topProj.x, topProj.y);
+          ctx.restore();
+        }
+      }
+    }
+
     drawWorktable(model, basis, trays) {
       const ctx = this.ctx;
       const w = model.tableSize.w * 0.5;
@@ -664,11 +776,14 @@
     }
 
     renderScene(state, basis) {
-      const { model, fk, cubes, trays, trail, previewPoints, showPreviewPath, ledColor, gripperOpen, ikTarget, showIkTarget, obstacle, safetyInfo, collision } = state;
+      const { model, fk, cubes, trays, trail, previewPoints, showPreviewPath, ledColor, gripperOpen, ikTarget, showIkTarget, obstacle, safetyInfo, collision, chess } = state;
       const ctx = this.ctx;
 
       if (this.options.showGrid) this.drawGrid(model, basis);
-      this.drawWorktable(model, basis, trays);
+      this.drawWorktable(model, basis, chess && chess.active ? [] : trays);
+      if (chess && chess.active) {
+        this.drawChessBoard3D(model, basis, chess);
+      }
 
       // HRC Safety Zone Rings on floor
       if (this.options.showSafetyZones) {
@@ -761,29 +876,49 @@
       // Collect depth-sorted drawables (robot links, joint caps, gripper, cubes, obstacle)
       const drawables = [];
 
-      // Cubes (with shadows drawn beneath)
-      for (const cube of cubes) {
-        const depthProj = this.project(cube.pos, basis);
-        if (!cube.held) {
-          const sp = this.project([cube.pos[0], cube.pos[1], 0.003], basis);
-          if (sp) {
-            ctx.save();
-            ctx.fillStyle = "rgba(0,0,0,0.34)";
-            ctx.beginPath();
-            ctx.ellipse(sp.x, sp.y, cube.size * 0.65 * sp.s, cube.size * 0.42 * sp.s, 0, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
+      // Cubes (hidden when Chess mode is active so board is clear)
+      if (!chess || !chess.active) {
+        for (const cube of cubes) {
+          const depthProj = this.project(cube.pos, basis);
+          if (!cube.held) {
+            const sp = this.project([cube.pos[0], cube.pos[1], 0.003], basis);
+            if (sp) {
+              ctx.save();
+              ctx.fillStyle = "rgba(0,0,0,0.34)";
+              ctx.beginPath();
+              ctx.ellipse(sp.x, sp.y, cube.size * 0.65 * sp.s, cube.size * 0.42 * sp.s, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.restore();
+            }
           }
+          drawables.push({
+            depth: depthProj ? depthProj.z : 10,
+            draw: () => this.drawBox(
+              cube.pos,
+              [cube.size, cube.size, cube.size],
+              basis,
+              { top: cube.color, sideA: cube.color, sideB: cube.color },
+              1.0,
+              cube.yaw || 0
+            ),
+          });
         }
+      }
+
+      // Held chess piece in gripper during cobot's physical move
+      if (chess && chess.active && chess.heldPiecePos && chess.heldPiece) {
+        const hp = this.project(chess.heldPiecePos, basis);
+        const isW = chess.heldPiece === chess.heldPiece.toUpperCase();
         drawables.push({
-          depth: depthProj ? depthProj.z : 10,
-          draw: () => this.drawBox(
-            cube.pos,
-            [cube.size, cube.size, cube.size],
-            basis,
-            { top: cube.color, sideA: cube.color, sideB: cube.color },
-            1.0,
-            cube.yaw || 0
+          depth: hp ? hp.z : 10,
+          draw: () => this.drawCylinder3D(
+            chess.heldPiecePos,
+            [chess.heldPiecePos[0], chess.heldPiecePos[1], chess.heldPiecePos[2] + chess.sqSizeM * 0.72],
+            chess.sqSizeM * 0.28, chess.sqSizeM * 0.18, basis,
+            isW
+              ? { base: [244, 240, 232], cap: [222, 214, 200], ambient: 0.56, diffuse: 0.45, shininess: 44, specStrength: 0.50 }
+              : { base: [36, 42, 52], cap: [22, 27, 35], ambient: 0.42, diffuse: 0.56, shininess: 40, specStrength: 0.45 },
+            12, true, true
           ),
         });
       }

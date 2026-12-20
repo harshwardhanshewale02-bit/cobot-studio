@@ -4,6 +4,7 @@
   const K = window.NovaKinematics;
   const SR = window.NovaScriptRunner;
   const NB = window.NovaBlockly;
+  const NC = window.NovaChess;
   const canvas = document.getElementById("simCanvas");
   let blocklyWs = null;
   const renderer = new window.NovaRenderer(canvas);
@@ -150,6 +151,283 @@
   const velMetersEl = $("velMeters");
   const eventLogEl = $("eventLog");
   const scriptConsoleEl = $("scriptConsole");
+
+  // Chess vs Cobot State
+  const chessState = {
+    active: false,
+    game: NC ? new NC.ChessGame() : null,
+    selected: null,
+    legalTargets: [],
+    lastMove: null,
+    thinking: false,
+    cobotBusy: false,
+    heldPiece: null,
+    heldPiecePos: null,
+    hiddenSquare: null,
+    center: [0.29, 0.0],
+    sqSizeM: 0.044,
+    queue: [],
+  };
+
+  function getChessBoardMetrics() {
+    const sqSizeM = model.id === "nova2" ? 0.044 : 0.058;
+    const center = [model.reachM * 0.48, 0.0];
+    chessState.sqSizeM = sqSizeM;
+    chessState.center = center;
+    return { sqSizeM, center };
+  }
+
+  function chessSquareToWorld(r, c) {
+    const { sqSizeM, center } = getChessBoardMetrics();
+    return [
+      center[0] + (r - 3.5) * sqSizeM,
+      center[1] + (c - 3.5) * sqSizeM,
+      0.004,
+    ];
+  }
+
+  function renderChess2D() {
+    const boardEl = $("chessBoard2D");
+    if (!boardEl || !chessState.game) return;
+    boardEl.innerHTML = "";
+    const g = chessState.game;
+    const legalSet = new Set(chessState.legalTargets.map(([r, c]) => `${r},${c}`));
+
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        const isLight = (r + c) % 2 === 0;
+        const isSel = chessState.selected && chessState.selected[0] === r && chessState.selected[1] === c;
+        const isLast = chessState.lastMove && (
+          (chessState.lastMove.from[0] === r && chessState.lastMove.from[1] === c) ||
+          (chessState.lastMove.to[0] === r && chessState.lastMove.to[1] === c)
+        );
+        const p = g.board[r][c];
+        let cls = `chess-sq ${isLight ? "light" : "dark"}`;
+        if (isSel) cls += " sel";
+        else if (isLast) cls += " last";
+        if (legalSet.has(`${r},${c}`)) cls += " legal";
+        if (p) cls += p === p.toUpperCase() ? " piece-w" : " piece-b";
+        btn.className = cls;
+        btn.textContent = p ? NC.UNICODE[p] : "";
+        btn.addEventListener("click", () => handleChessSquareClick(r, c));
+        boardEl.appendChild(btn);
+      }
+    }
+
+    const status = g.getStatus();
+    if (status.over) {
+      $("chessTurnBadge").textContent = "OVER";
+      $("chessStatus").textContent = status.result;
+    } else if (!chessState.active) {
+      $("chessTurnBadge").textContent = "OFF";
+      $("chessStatus").textContent = 'Click "Start Chess" to place the 3D chessboard on the table.';
+    } else if (chessState.cobotBusy || chessState.thinking) {
+      $("chessTurnBadge").textContent = "COBOT";
+      $("chessStatus").textContent = "Cobot (Black) is moving its piece...";
+    } else {
+      $("chessTurnBadge").textContent = g.turn === "w" ? "YOUR TURN" : "BLACK";
+      $("chessStatus").textContent = status.check ? "Check! Your move (White)." : "Your move (White) — click a piece & destination.";
+    }
+
+    const histEl = $("chessHistory");
+    if (histEl) {
+      const items = g.history.slice().reverse().slice(0, 24);
+      histEl.innerHTML = items.map((h, i) => {
+        const num = g.history.length - i;
+        return `<div class="log-entry"><span class="ts">#${num}</span>${h.notation}</div>`;
+      }).join("");
+    }
+  }
+
+  function startChessGame() {
+    if (!chessState.game) return;
+    stopProgram(false);
+    chessState.active = true;
+    chessState.game.reset();
+    chessState.selected = null;
+    chessState.legalTargets = [];
+    chessState.lastMove = null;
+    chessState.thinking = false;
+    chessState.cobotBusy = false;
+    chessState.heldPiece = null;
+    chessState.heldPiecePos = null;
+    chessState.hiddenSquare = null;
+    chessState.queue = [];
+    getChessBoardMetrics();
+    moveJointsTo(model.presetsDeg.home);
+    renderChess2D();
+    logEvent("Started 3D Chess match (You = White, Nova Cobot = Black).", "ok");
+    showToast("Chess started! Click any White piece on the 2D or 3D board.");
+  }
+
+  function handleChessSquareClick(r, c) {
+    if (!chessState.active || !chessState.game) return;
+    if (chessState.thinking || chessState.cobotBusy) return;
+    if (eStop || !robotEnabled) { showToast("Robot disabled or E-Stop active."); return; }
+
+    const g = chessState.game;
+    if (g.turn !== "w" || g.getStatus().over) return;
+
+    const legalMoves = g.getLegalMoves("w");
+    // Check if clicking a legal target for currently selected piece
+    if (chessState.selected) {
+      const move = legalMoves.find((m) =>
+        m.from[0] === chessState.selected[0] &&
+        m.from[1] === chessState.selected[1] &&
+        m.to[0] === r && m.to[1] === c
+      );
+      if (move) {
+        const notation = g.makeMove(move);
+        chessState.selected = null;
+        chessState.legalTargets = [];
+        chessState.lastMove = move;
+        logEvent(`You played ${notation}`);
+        renderChess2D();
+
+        const st = g.getStatus();
+        if (st.over) {
+          showToast(st.result, 4000);
+          return;
+        }
+        // Trigger Cobot AI reply
+        chessState.thinking = true;
+        renderChess2D();
+        setTimeout(() => runCobotChessReply(), 90);
+        return;
+      }
+    }
+
+    // Select a White piece
+    const p = g.board[r][c];
+    if (p && p === p.toUpperCase()) {
+      chessState.selected = [r, c];
+      chessState.legalTargets = legalMoves
+        .filter((m) => m.from[0] === r && m.from[1] === c)
+        .map((m) => m.to);
+      renderChess2D();
+    } else {
+      chessState.selected = null;
+      chessState.legalTargets = [];
+      renderChess2D();
+    }
+  }
+
+  function runCobotChessReply() {
+    if (!chessState.active || !chessState.game) return;
+    const g = chessState.game;
+    const depth = parseInt($("selChessDepth").value, 10) || 2;
+    const aiMove = g.chooseBestMove(depth);
+    chessState.thinking = false;
+    if (!aiMove) {
+      renderChess2D();
+      return;
+    }
+
+    const movingPiece = g.board[aiMove.from[0]][aiMove.from[1]];
+    const capturedPiece = aiMove.capture || null;
+    const fromWorld = chessSquareToWorld(aiMove.from[0], aiMove.from[1]);
+    const toWorld = chessSquareToWorld(aiMove.to[0], aiMove.to[1]);
+    const gravePos = [
+      chessState.center[0] - chessState.sqSizeM * 2.5,
+      chessState.center[1] - chessState.sqSizeM * 4.8,
+      0.01,
+    ];
+    const hoverZ = 0.14;
+    const pickZ = 0.032;
+    const downEul = [180, 0, 0];
+
+    const ikQ = (xyz, seed) => K.inverseKinematics(model, xyz, downEul, seed).qDeg;
+    let seed = jointsDeg.slice();
+    const q = [];
+
+    // 1) If capturing, physically remove White's piece first
+    if (capturedPiece) {
+      const qCapHi = ikQ([toWorld[0], toWorld[1], hoverZ], seed); seed = qCapHi;
+      const qCapLo = ikQ([toWorld[0], toWorld[1], pickZ], seed); seed = qCapLo;
+      const qGrvHi = ikQ([gravePos[0], gravePos[1], hoverZ], seed); seed = qGrvHi;
+      const qGrvLo = ikQ([gravePos[0], gravePos[1], pickZ], seed); seed = qGrvLo;
+      q.push(
+        { type: "grip", val: 1.0, wait: 0.06 },
+        { type: "move", q: qCapHi, dur: 0.45 },
+        { type: "move", q: qCapLo, dur: 0.25 },
+        { type: "grab", piece: capturedPiece, hideSq: aiMove.to, wait: 0.12 },
+        { type: "move", q: qCapHi, dur: 0.25 },
+        { type: "move", q: qGrvHi, dur: 0.45 },
+        { type: "move", q: qGrvLo, dur: 0.22 },
+        { type: "drop", wait: 0.10 },
+        { type: "move", q: qGrvHi, dur: 0.22 }
+      );
+    }
+
+    // 2) Pick Black's piece from `from` and place at `to`
+    const qSrcHi = ikQ([fromWorld[0], fromWorld[1], hoverZ], seed); seed = qSrcHi;
+    const qSrcLo = ikQ([fromWorld[0], fromWorld[1], pickZ], seed); seed = qSrcLo;
+    const qDstHi = ikQ([toWorld[0], toWorld[1], hoverZ], seed); seed = qDstHi;
+    const qDstLo = ikQ([toWorld[0], toWorld[1], pickZ], seed); seed = qDstLo;
+
+    // Apply move to game logic immediately while hiding source square until dropped
+    const notation = g.makeMove(aiMove);
+    chessState.lastMove = aiMove;
+    chessState.hiddenSquare = aiMove.to; // hide at destination until cobot drops it there
+    chessState.cobotBusy = true;
+    program = "chess";
+    renderChess2D();
+
+    q.push(
+      { type: "grip", val: 1.0, wait: 0.06 },
+      { type: "move", q: qSrcHi, dur: 0.45 },
+      { type: "move", q: qSrcLo, dur: 0.25 },
+      { type: "grab", piece: movingPiece, wait: 0.12 },
+      { type: "move", q: qSrcHi, dur: 0.25 },
+      { type: "move", q: qDstHi, dur: 0.48 },
+      { type: "move", q: qDstLo, dur: 0.25 },
+      { type: "drop", reveal: true, wait: 0.12 },
+      { type: "move", q: qDstHi, dur: 0.25 },
+      { type: "move", q: model.presetsDeg.home, dur: 0.45 },
+      { type: "done", notation }
+    );
+
+    chessState.queue = q;
+    stepChessQueue();
+  }
+
+  function stepChessQueue() {
+    if (program !== "chess") return;
+    if (chessState.queue.length === 0) {
+      chessState.cobotBusy = false;
+      program = null;
+      renderChess2D();
+      return;
+    }
+    const step = chessState.queue.shift();
+    if (step.type === "grip") {
+      gripperTarget = step.val;
+      waitTimer = step.wait || 0.08;
+    } else if (step.type === "move") {
+      moveJointsTo(step.q, step.dur, () => stepChessQueue());
+    } else if (step.type === "grab") {
+      gripperTarget = 0.25;
+      chessState.heldPiece = step.piece;
+      if (step.hideSq) chessState.hiddenSquare = step.hideSq;
+      waitTimer = step.wait || 0.12;
+    } else if (step.type === "drop") {
+      gripperTarget = 1.0;
+      chessState.heldPiece = null;
+      chessState.heldPiecePos = null;
+      if (step.reveal) chessState.hiddenSquare = null;
+      waitTimer = step.wait || 0.12;
+    } else if (step.type === "done") {
+      chessState.cobotBusy = false;
+      chessState.hiddenSquare = null;
+      program = null;
+      logEvent(`Cobot played ${step.notation}`, "ok");
+      renderChess2D();
+      const st = chessState.game.getStatus();
+      if (st.over) showToast(st.result, 4500);
+    }
+  }
 
   // --- Utilities ---
   function logEvent(msg, level = "info") {
@@ -998,6 +1276,7 @@
     buildIkSliders();
     renderDhTable();
     resetCubes();
+    renderChess2D();
     syncIkFromCurrentTcp();
     renderer.setPresetView("iso", model.reachM);
 
@@ -1303,6 +1582,14 @@
       });
     });
 
+    // Chess vs Cobot Controls
+    if ($("btnStartChess")) {
+      $("btnStartChess").addEventListener("click", startChessGame);
+    }
+    if ($("btnResetChess")) {
+      $("btnResetChess").addEventListener("click", startChessGame);
+    }
+
     // Programs
     $("btnDemoPickPlace").addEventListener("click", startPickAndPlace);
     $("btnDemoCircle").addEventListener("click", startCircleDemo);
@@ -1448,14 +1735,29 @@
     canvas.addEventListener("pointerup", (e) => {
       dragging = false;
       canvas.releasePointerCapture(e.pointerId);
-      if (!dragMoved && ctrlMode === "ik" && e.button === 0) {
-        const rect = canvas.getBoundingClientRect();
-        const hit = renderer.screenToPlane(e.clientX - rect.left, e.clientY - rect.top, 0.14);
-        if (hit && Math.hypot(hit[0], hit[1]) < model.reachM * 1.15) {
-          ikTarget.pos = [hit[0], hit[1], Math.max(0.08, parseFloat(ikInputEls.z.value) / 1000)];
-          ikTarget.eulerDeg = [180, 0, 0];
-          updateIkUI();
-          commandIkMove(true);
+      if (!dragMoved && !dragTeachMode && e.button === 0) {
+        if (chessState.active) {
+          const rect = canvas.getBoundingClientRect();
+          const hit = renderer.screenToPlane(e.clientX - rect.left, e.clientY - rect.top, 0.004);
+          if (hit) {
+            const { sqSizeM, center } = getChessBoardMetrics();
+            const r = Math.floor((hit[0] - center[0]) / sqSizeM + 4);
+            const c = Math.floor((hit[1] - center[1]) / sqSizeM + 4);
+            if (r >= 0 && r < 8 && c >= 0 && c < 8) {
+              handleChessSquareClick(r, c);
+              return;
+            }
+          }
+        }
+        if (ctrlMode === "ik") {
+          const rect = canvas.getBoundingClientRect();
+          const hit = renderer.screenToPlane(e.clientX - rect.left, e.clientY - rect.top, 0.14);
+          if (hit && Math.hypot(hit[0], hit[1]) < model.reachM * 1.15) {
+            ikTarget.pos = [hit[0], hit[1], Math.max(0.08, parseFloat(ikInputEls.z.value) / 1000)];
+            ikTarget.eulerDeg = [180, 0, 0];
+            updateIkUI();
+            commandIkMove(true);
+          }
         }
       }
     });
@@ -1566,6 +1868,7 @@
         waitTimer -= effDt;
         if (waitTimer <= 0) {
           if (program === "pickplace") runNextTask();
+          else if (program === "chess") stepChessQueue();
           else if (program === "script" && scriptState.pendingAfterWait) {
             const fn = scriptState.pendingAfterWait;
             scriptState.pendingAfterWait = null;
@@ -1642,10 +1945,13 @@
     const tcpPos = K.mat4Pos(fk.tcp);
     const tcpEuler = K.mat4ToEulerDeg(fk.tcp);
 
-    // Update held cube position in TCP frame
+    // Update held cube or chess piece position in TCP frame
     if (heldCube) {
       heldCube.pos = K.transformPoint(fk.tcp, [0, 0, 0.008]);
       heldCube.yaw = Math.atan2(fk.tcp[4], fk.tcp[0]);
+    }
+    if (chessState.heldPiece) {
+      chessState.heldPiecePos = K.transformPoint(fk.tcp, [0, 0, 0.006]);
     }
 
     // Joint velocities & TCP speed
@@ -1736,6 +2042,7 @@
       obstacle,
       safetyInfo,
       collision: collisionState,
+      chess: chessState,
     });
 
     requestAnimationFrame(tick);
@@ -1748,6 +2055,7 @@
     buildVelMeters();
     renderDhTable();
     resetCubes();
+    renderChess2D();
     syncIkFromCurrentTcp();
     renderer.setPresetView("iso", model.reachM);
     wireUI();
