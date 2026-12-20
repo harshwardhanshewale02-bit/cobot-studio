@@ -164,6 +164,7 @@
     heldPiece: null,
     heldPiecePos: null,
     hiddenSquare: null,
+    pendingCapturedWhite: false,
     center: [0.29, 0.0],
     sqSizeM: 0.044,
     queue: [],
@@ -295,6 +296,20 @@
       $("chessStatus").textContent = status.check ? "Check! Your move (White)." : "Your move (White) — click a piece & destination.";
     }
 
+    const capYouEl = $("chessCapByYou");
+    const capCobotEl = $("chessCapByCobot");
+    if (capYouEl) {
+      capYouEl.innerHTML = g.capturedBlack.length
+        ? g.capturedBlack.map((p) => `<span class="cap-piece cap-b">${NC.UNICODE[p] || p}</span>`).join("")
+        : '<span class="cap-empty">—</span>';
+    }
+    if (capCobotEl) {
+      const capW = chessState.pendingCapturedWhite ? g.capturedWhite.slice(0, -1) : g.capturedWhite;
+      capCobotEl.innerHTML = capW.length
+        ? capW.map((p) => `<span class="cap-piece cap-w">${NC.UNICODE[p] || p}</span>`).join("")
+        : '<span class="cap-empty">—</span>';
+    }
+
     const histEl = $("chessHistory");
     if (histEl) {
       const items = g.history.slice().reverse().slice(0, 24);
@@ -319,6 +334,7 @@
     chessState.heldPiece = null;
     chessState.heldPiecePos = null;
     chessState.hiddenSquare = null;
+    chessState.pendingCapturedWhite = false;
     chessState.queue = [];
     chessState.endMood = null;
     chessState.particles = [];
@@ -398,9 +414,12 @@
     const capturedPiece = aiMove.capture || null;
     const fromWorld = chessSquareToWorld(aiMove.from[0], aiMove.from[1]);
     const toWorld = chessSquareToWorld(aiMove.to[0], aiMove.to[1]);
+    const slotIdx = g.capturedWhite.length;
+    const slotRow = slotIdx % 8;
+    const slotCol = Math.floor(slotIdx / 8);
     const gravePos = [
-      chessState.center[0],
-      chessState.center[1] - chessState.sqSizeM * 5.2,
+      chessState.center[0] + (slotRow - 3.5) * (chessState.sqSizeM * 0.86),
+      chessState.center[1] - chessState.sqSizeM * 5.45 + (slotCol === 0 ? -chessState.sqSizeM * 0.40 : chessState.sqSizeM * 0.40),
       0.045,
     ];
     const hoverZ = 0.175;
@@ -430,7 +449,7 @@
         { type: "move", q: qCapHi, dur: 0.25 },
         { type: "move", q: qGrvHi, dur: 0.45 },
         { type: "move", q: qGrvLo, dur: 0.22 },
-        { type: "drop", sound: "place", wait: 0.10 },
+        { type: "drop", clearPendingCap: true, sound: "place", wait: 0.10 },
         { type: "move", q: qGrvHi, dur: 0.22 }
       );
     }
@@ -445,6 +464,7 @@
     const notation = g.makeMove(aiMove);
     chessState.lastMove = aiMove;
     chessState.hiddenSquare = aiMove.to; // hide at destination until cobot drops it there
+    chessState.pendingCapturedWhite = Boolean(capturedPiece);
     chessState.cobotBusy = true;
     program = "chess";
     renderChess2D();
@@ -491,12 +511,17 @@
       gripperTarget = 1.0;
       chessState.heldPiece = null;
       chessState.heldPiecePos = null;
+      if (step.clearPendingCap) {
+        chessState.pendingCapturedWhite = false;
+        renderChess2D();
+      }
       if (step.reveal) chessState.hiddenSquare = null;
       if (NC.playMarbleSound) NC.playMarbleSound(step.sound || "place");
       waitTimer = step.wait || 0.12;
     } else if (step.type === "done") {
       chessState.cobotBusy = false;
       chessState.hiddenSquare = null;
+      chessState.pendingCapturedWhite = false;
       program = null;
       logEvent(`Cobot played ${step.notation}`, "ok");
       renderChess2D();
