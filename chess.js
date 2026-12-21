@@ -516,10 +516,232 @@
     }
   }
 
+  /**
+   * Optical 8x8 chessboard move detector from a live <video> camera stream.
+   * Compares stabilized 64-square snapshots against a locked baseline and matches
+   * the strongest legal White move.
+   */
+  class ChessVision {
+    constructor() {
+      this.size = 160;
+      this.canvas = typeof document !== "undefined" ? document.createElement("canvas") : null;
+      if (this.canvas) {
+        this.canvas.width = this.size;
+        this.canvas.height = this.size;
+      }
+      this.ctx = this.canvas ? this.canvas.getContext("2d", { willReadFrequently: true }) : null;
+      this.rotationDeg = 0;
+      this.baseline = null;
+      this.prevSquares = null;
+      this.stableCount = 0;
+      this.lastDiffs = new Array(64).fill(0);
+    }
+
+    rotate() {
+      this.rotationDeg = (this.rotationDeg + 90) % 360;
+      this.baseline = null;
+      this.prevSquares = null;
+      this.stableCount = 0;
+      return this.rotationDeg;
+    }
+
+    drawCropped(ctx, w, h, video) {
+      const vw = video.videoWidth || 640;
+      const vh = video.videoHeight || 480;
+      const roi = Math.min(vw, vh) * 0.88;
+      const sx = (vw - roi) * 0.5;
+      const sy = (vh - roi) * 0.5;
+      ctx.save();
+      ctx.translate(w * 0.5, h * 0.5);
+      ctx.rotate((this.rotationDeg * Math.PI) / 180);
+      ctx.drawImage(video, sx, sy, roi, roi, -w * 0.5, -h * 0.5, w, h);
+      ctx.restore();
+    }
+
+    captureSquares(video) {
+      if (!this.ctx || !video || video.readyState < 2) return null;
+      this.drawCropped(this.ctx, this.size, this.size, video);
+      const data = this.ctx.getImageData(0, 0, this.size, this.size).data;
+      const sqPx = this.size / 8; // 20 px
+      const out = new Array(64);
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          let sr = 0, sg = 0, sb = 0, edge = 0, n = 0;
+          const x0 = Math.floor(c * sqPx + 4);
+          const y0 = Math.floor(r * sqPx + 4);
+          const x1 = Math.floor((c + 1) * sqPx - 4);
+          const y1 = Math.floor((r + 1) * sqPx - 4);
+          for (let y = y0; y < y1; y++) {
+            for (let x = x0; x < x1; x++) {
+              const i = (y * this.size + x) * 4;
+              const pr = data[i], pg = data[i + 1], pb = data[i + 2];
+              sr += pr;
+              sg += pg;
+              sb += pb;
+              if (x > x0) {
+                const j = i - 4;
+                edge += Math.abs(pr - data[j]) + Math.abs(pg - data[j + 1]) + Math.abs(pb - data[j + 2]);
+              }
+              n++;
+            }
+          }
+          out[r * 8 + c] = {
+            r: sr / n,
+            g: sg / n,
+            b: sb / n,
+            e: edge / (n * 3),
+          };
+        }
+      }
+      return out;
+    }
+
+    squareDiff(a, b) {
+      const dr = Math.abs(a.r - b.r);
+      const dg = Math.abs(a.g - b.g);
+      const db = Math.abs(a.b - b.b);
+      const de = Math.abs(a.e - b.e) * 1.4;
+      return (dr + dg + db) / 3 + de;
+    }
+
+    lockBaseline(video) {
+      const sq = this.captureSquares(video);
+      if (!sq) return false;
+      this.baseline = sq;
+      this.prevSquares = sq;
+      this.stableCount = 0;
+      this.lastDiffs.fill(0);
+      return true;
+    }
+
+    analyze(video, game, sensitivity = 22) {
+      const cur = this.captureSquares(video);
+      if (!cur) return { state: "idle", diffs: this.lastDiffs };
+
+      if (this.prevSquares) {
+        let motionSum = 0;
+        for (let i = 0; i < 64; i++) motionSum += this.squareDiff(cur[i], this.prevSquares[i]);
+        const motion = motionSum / 64;
+        if (motion > 9.5) {
+          this.stableCount = 0;
+          this.prevSquares = cur;
+          return { state: "hand", motion, diffs: this.lastDiffs };
+        }
+      }
+      this.prevSquares = cur;
+      this.stableCount++;
+
+      if (!this.baseline) {
+        return { state: "unlocked", diffs: this.lastDiffs };
+      }
+
+      const diffs = new Array(64);
+      for (let i = 0; i < 64; i++) diffs[i] = this.squareDiff(cur[i], this.baseline[i]);
+      this.lastDiffs = diffs;
+
+      if (this.stableCount < 2) {
+        return { state: "settling", diffs };
+      }
+
+      // Median background noise rejection (handles slight ambient light shifts)
+      const sorted = diffs.slice().sort((a, b) => a - b);
+      const bg = sorted[24];
+
+      const legal = game.getLegalMoves("w");
+      let bestMove = null;
+      let bestScore = -1;
+      let secondScore = -1;
+
+      for (const m of legal) {
+        const fi = m.from[0] * 8 + m.from[1];
+        const ti = m.to[0] * 8 + m.to[1];
+        let score = Math.max(0, diffs[fi] - bg) + Math.max(0, diffs[ti] - bg);
+        const piece = game.board[m.from[0]][m.from[1]];
+        if (piece && piece.toLowerCase() === "k" && Math.abs(m.to[1] - m.from[1]) === 2) {
+          const rRow = m.from[0];
+          const rFrom = m.to[1] === 6 ? 7 : 0;
+          const rTo = m.to[1] === 6 ? 5 : 3;
+          score = (score + Math.max(0, diffs[rRow * 8 + rFrom] - bg) + Math.max(0, diffs[rRow * 8 + rTo] - bg)) * 0.55;
+        }
+        if (score > bestScore) {
+          secondScore = bestScore;
+          bestScore = score;
+          bestMove = m;
+        } else if (score > secondScore) {
+          secondScore = score;
+        }
+      }
+
+      const threshold = sensitivity * 2.0;
+      if (bestMove && bestScore > threshold && (secondScore <= 1 || bestScore > secondScore * 1.18)) {
+        return { state: "move", move: bestMove, score: bestScore, diffs };
+      }
+      return { state: "watching", diffs };
+    }
+
+    renderPreview(previewCanvas, video, diffs, highlightMove = null, sens = 22) {
+      if (!previewCanvas || !video || video.readyState < 2) return;
+      const ctx = previewCanvas.getContext("2d");
+      const w = previewCanvas.width;
+      const h = previewCanvas.height;
+      this.drawCropped(ctx, w, h, video);
+
+      const sqW = w / 8;
+      const sqH = h / 8;
+      const hiSet = new Set();
+      if (highlightMove) {
+        hiSet.add(highlightMove.from[0] * 8 + highlightMove.from[1]);
+        hiSet.add(highlightMove.to[0] * 8 + highlightMove.to[1]);
+      }
+
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const idx = r * 8 + c;
+          const d = diffs ? diffs[idx] : 0;
+          if (hiSet.has(idx)) {
+            ctx.fillStyle = "rgba(16, 185, 129, 0.42)";
+            ctx.fillRect(c * sqW, r * sqH, sqW, sqH);
+          } else if (d > sens) {
+            ctx.fillStyle = "rgba(250, 204, 21, 0.34)";
+            ctx.fillRect(c * sqW, r * sqH, sqW, sqH);
+          }
+        }
+      }
+
+      // 8x8 alignment grid
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+      ctx.lineWidth = 1;
+      for (let i = 0; i <= 8; i++) {
+        ctx.beginPath();
+        ctx.moveTo(i * sqW, 0);
+        ctx.lineTo(i * sqW, h);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, i * sqH);
+        ctx.lineTo(w, i * sqH);
+        ctx.stroke();
+      }
+
+      // Corner orientation markers so user aligns a1..h8 properly
+      ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+      ctx.fillRect(2, 2, 22, 13);
+      ctx.fillRect(w - 24, 2, 22, 13);
+      ctx.fillRect(2, h - 15, 22, 13);
+      ctx.fillRect(w - 24, h - 15, 22, 13);
+      ctx.fillStyle = "#fde68a";
+      ctx.font = "700 9px JetBrains Mono, monospace";
+      ctx.fillText("a8", 5, 11);
+      ctx.fillText("h8", w - 20, 11);
+      ctx.fillText("a1", 5, h - 5);
+      ctx.fillText("h1", w - 20, h - 5);
+    }
+  }
+
   global.NovaChess = {
     UNICODE,
     squareName,
     ChessGame,
+    ChessVision,
     unlockAudio,
     playMarbleSound,
   };

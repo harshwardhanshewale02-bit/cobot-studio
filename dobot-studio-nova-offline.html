@@ -1268,6 +1268,65 @@ input[type="range"]::-webkit-slider-thumb {
   color: var(--text-dim);
 }
 
+.cam-vision-box {
+  margin: 8px 0;
+  padding: 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.cam-vision-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.cam-vision-body {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+#camVisionPreview {
+  width: 224px;
+  height: 224px;
+  border-radius: 6px;
+  border: 2px solid var(--border-strong);
+  background: #0f172a;
+}
+
+.cam-vision-meta {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cam-vision-status {
+  font-size: 11px;
+  color: var(--text-dim);
+  text-align: center;
+}
+
+.cam-sens-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.cam-sens-row input[type="range"] {
+  flex: 1;
+}
+
 @media (max-width: 1080px) {
   .workspace { flex-direction: column; }
   .panel, .panel.wide-programming { width: 100%; min-width: 0; max-width: none; height: 48vh; border-left: 0; border-top: 1px solid var(--border-strong); }
@@ -1726,6 +1785,31 @@ input[type="range"]::-webkit-slider-thumb {
             </div>
             <div class="chess-board-2d" id="chessBoard2D"></div>
             <div class="chess-status" id="chessStatus">Click "Start Chess" to place the 3D chessboard on the table.</div>
+
+            <!-- Camera Vision Input for Real Physical Board -->
+            <div class="cam-vision-box">
+              <div class="cam-vision-head">
+                <span>📷 Camera Board Input</span>
+                <span class="badge" id="camVisionBadge">OFF</span>
+              </div>
+              <div class="btn-row">
+                <button class="secondary-btn" id="btnCamVision">📷 Watch Real Board</button>
+                <button class="mini-btn" id="btnLockBoard" disabled title="Capture current physical board state">🎯 Lock Board</button>
+                <button class="mini-btn" id="btnRotateCam" disabled title="Rotate 8×8 grid 90°">↻ 90°</button>
+              </div>
+              <div class="cam-vision-body" id="camVisionWrap" hidden>
+                <video id="camVisionVideo" autoplay playsinline muted hidden></video>
+                <canvas id="camVisionPreview" width="224" height="224"></canvas>
+                <div class="cam-vision-meta">
+                  <div class="cam-vision-status" id="camVisionStatus">Align physical board inside 8×8 grid, then click Lock Board.</div>
+                  <label class="cam-sens-row">
+                    <span>Sensitivity</span>
+                    <input type="range" id="rngCamSens" min="10" max="45" value="22" />
+                  </label>
+                </div>
+              </div>
+            </div>
+
             <div class="event-log chess-log" id="chessHistory"></div>
           </div>
         </section>
@@ -6455,10 +6539,232 @@ JOINT 0 -18 -76 94 90 0
     }
   }
 
+  /**
+   * Optical 8x8 chessboard move detector from a live <video> camera stream.
+   * Compares stabilized 64-square snapshots against a locked baseline and matches
+   * the strongest legal White move.
+   */
+  class ChessVision {
+    constructor() {
+      this.size = 160;
+      this.canvas = typeof document !== "undefined" ? document.createElement("canvas") : null;
+      if (this.canvas) {
+        this.canvas.width = this.size;
+        this.canvas.height = this.size;
+      }
+      this.ctx = this.canvas ? this.canvas.getContext("2d", { willReadFrequently: true }) : null;
+      this.rotationDeg = 0;
+      this.baseline = null;
+      this.prevSquares = null;
+      this.stableCount = 0;
+      this.lastDiffs = new Array(64).fill(0);
+    }
+
+    rotate() {
+      this.rotationDeg = (this.rotationDeg + 90) % 360;
+      this.baseline = null;
+      this.prevSquares = null;
+      this.stableCount = 0;
+      return this.rotationDeg;
+    }
+
+    drawCropped(ctx, w, h, video) {
+      const vw = video.videoWidth || 640;
+      const vh = video.videoHeight || 480;
+      const roi = Math.min(vw, vh) * 0.88;
+      const sx = (vw - roi) * 0.5;
+      const sy = (vh - roi) * 0.5;
+      ctx.save();
+      ctx.translate(w * 0.5, h * 0.5);
+      ctx.rotate((this.rotationDeg * Math.PI) / 180);
+      ctx.drawImage(video, sx, sy, roi, roi, -w * 0.5, -h * 0.5, w, h);
+      ctx.restore();
+    }
+
+    captureSquares(video) {
+      if (!this.ctx || !video || video.readyState < 2) return null;
+      this.drawCropped(this.ctx, this.size, this.size, video);
+      const data = this.ctx.getImageData(0, 0, this.size, this.size).data;
+      const sqPx = this.size / 8; // 20 px
+      const out = new Array(64);
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          let sr = 0, sg = 0, sb = 0, edge = 0, n = 0;
+          const x0 = Math.floor(c * sqPx + 4);
+          const y0 = Math.floor(r * sqPx + 4);
+          const x1 = Math.floor((c + 1) * sqPx - 4);
+          const y1 = Math.floor((r + 1) * sqPx - 4);
+          for (let y = y0; y < y1; y++) {
+            for (let x = x0; x < x1; x++) {
+              const i = (y * this.size + x) * 4;
+              const pr = data[i], pg = data[i + 1], pb = data[i + 2];
+              sr += pr;
+              sg += pg;
+              sb += pb;
+              if (x > x0) {
+                const j = i - 4;
+                edge += Math.abs(pr - data[j]) + Math.abs(pg - data[j + 1]) + Math.abs(pb - data[j + 2]);
+              }
+              n++;
+            }
+          }
+          out[r * 8 + c] = {
+            r: sr / n,
+            g: sg / n,
+            b: sb / n,
+            e: edge / (n * 3),
+          };
+        }
+      }
+      return out;
+    }
+
+    squareDiff(a, b) {
+      const dr = Math.abs(a.r - b.r);
+      const dg = Math.abs(a.g - b.g);
+      const db = Math.abs(a.b - b.b);
+      const de = Math.abs(a.e - b.e) * 1.4;
+      return (dr + dg + db) / 3 + de;
+    }
+
+    lockBaseline(video) {
+      const sq = this.captureSquares(video);
+      if (!sq) return false;
+      this.baseline = sq;
+      this.prevSquares = sq;
+      this.stableCount = 0;
+      this.lastDiffs.fill(0);
+      return true;
+    }
+
+    analyze(video, game, sensitivity = 22) {
+      const cur = this.captureSquares(video);
+      if (!cur) return { state: "idle", diffs: this.lastDiffs };
+
+      if (this.prevSquares) {
+        let motionSum = 0;
+        for (let i = 0; i < 64; i++) motionSum += this.squareDiff(cur[i], this.prevSquares[i]);
+        const motion = motionSum / 64;
+        if (motion > 9.5) {
+          this.stableCount = 0;
+          this.prevSquares = cur;
+          return { state: "hand", motion, diffs: this.lastDiffs };
+        }
+      }
+      this.prevSquares = cur;
+      this.stableCount++;
+
+      if (!this.baseline) {
+        return { state: "unlocked", diffs: this.lastDiffs };
+      }
+
+      const diffs = new Array(64);
+      for (let i = 0; i < 64; i++) diffs[i] = this.squareDiff(cur[i], this.baseline[i]);
+      this.lastDiffs = diffs;
+
+      if (this.stableCount < 2) {
+        return { state: "settling", diffs };
+      }
+
+      // Median background noise rejection (handles slight ambient light shifts)
+      const sorted = diffs.slice().sort((a, b) => a - b);
+      const bg = sorted[24];
+
+      const legal = game.getLegalMoves("w");
+      let bestMove = null;
+      let bestScore = -1;
+      let secondScore = -1;
+
+      for (const m of legal) {
+        const fi = m.from[0] * 8 + m.from[1];
+        const ti = m.to[0] * 8 + m.to[1];
+        let score = Math.max(0, diffs[fi] - bg) + Math.max(0, diffs[ti] - bg);
+        const piece = game.board[m.from[0]][m.from[1]];
+        if (piece && piece.toLowerCase() === "k" && Math.abs(m.to[1] - m.from[1]) === 2) {
+          const rRow = m.from[0];
+          const rFrom = m.to[1] === 6 ? 7 : 0;
+          const rTo = m.to[1] === 6 ? 5 : 3;
+          score = (score + Math.max(0, diffs[rRow * 8 + rFrom] - bg) + Math.max(0, diffs[rRow * 8 + rTo] - bg)) * 0.55;
+        }
+        if (score > bestScore) {
+          secondScore = bestScore;
+          bestScore = score;
+          bestMove = m;
+        } else if (score > secondScore) {
+          secondScore = score;
+        }
+      }
+
+      const threshold = sensitivity * 2.0;
+      if (bestMove && bestScore > threshold && (secondScore <= 1 || bestScore > secondScore * 1.18)) {
+        return { state: "move", move: bestMove, score: bestScore, diffs };
+      }
+      return { state: "watching", diffs };
+    }
+
+    renderPreview(previewCanvas, video, diffs, highlightMove = null, sens = 22) {
+      if (!previewCanvas || !video || video.readyState < 2) return;
+      const ctx = previewCanvas.getContext("2d");
+      const w = previewCanvas.width;
+      const h = previewCanvas.height;
+      this.drawCropped(ctx, w, h, video);
+
+      const sqW = w / 8;
+      const sqH = h / 8;
+      const hiSet = new Set();
+      if (highlightMove) {
+        hiSet.add(highlightMove.from[0] * 8 + highlightMove.from[1]);
+        hiSet.add(highlightMove.to[0] * 8 + highlightMove.to[1]);
+      }
+
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const idx = r * 8 + c;
+          const d = diffs ? diffs[idx] : 0;
+          if (hiSet.has(idx)) {
+            ctx.fillStyle = "rgba(16, 185, 129, 0.42)";
+            ctx.fillRect(c * sqW, r * sqH, sqW, sqH);
+          } else if (d > sens) {
+            ctx.fillStyle = "rgba(250, 204, 21, 0.34)";
+            ctx.fillRect(c * sqW, r * sqH, sqW, sqH);
+          }
+        }
+      }
+
+      // 8x8 alignment grid
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+      ctx.lineWidth = 1;
+      for (let i = 0; i <= 8; i++) {
+        ctx.beginPath();
+        ctx.moveTo(i * sqW, 0);
+        ctx.lineTo(i * sqW, h);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, i * sqH);
+        ctx.lineTo(w, i * sqH);
+        ctx.stroke();
+      }
+
+      // Corner orientation markers so user aligns a1..h8 properly
+      ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+      ctx.fillRect(2, 2, 22, 13);
+      ctx.fillRect(w - 24, 2, 22, 13);
+      ctx.fillRect(2, h - 15, 22, 13);
+      ctx.fillRect(w - 24, h - 15, 22, 13);
+      ctx.fillStyle = "#fde68a";
+      ctx.font = "700 9px JetBrains Mono, monospace";
+      ctx.fillText("a8", 5, 11);
+      ctx.fillText("h8", w - 20, 11);
+      ctx.fillText("a1", 5, h - 5);
+      ctx.fillText("h1", w - 20, h - 5);
+    }
+  }
+
   global.NovaChess = {
     UNICODE,
     squareName,
     ChessGame,
+    ChessVision,
     unlockAudio,
     playMarbleSound,
   };
@@ -6813,6 +7119,28 @@ JOINT 0 -18 -76 94 90 0
     showToast("Chess started! Click any White piece on the 2D or 3D board.");
   }
 
+  function applyPlayerChessMove(move, sourceLabel = "You") {
+    const g = chessState.game;
+    if (!g || g.turn !== "w" || g.getStatus().over) return false;
+    const notation = g.makeMove(move);
+    chessState.selected = null;
+    chessState.legalTargets = [];
+    chessState.lastMove = move;
+    if (NC.playMarbleSound) NC.playMarbleSound(move.capture ? "capture" : "place");
+    logEvent(`${sourceLabel} played ${notation}`);
+    renderChess2D();
+
+    const st = g.getStatus();
+    if (st.over) {
+      triggerChessEndEffect(st);
+      return true;
+    }
+    chessState.thinking = true;
+    renderChess2D();
+    setTimeout(() => runCobotChessReply(), 90);
+    return true;
+  }
+
   function handleChessSquareClick(r, c) {
     if (!chessState.active || !chessState.game) return;
     if (NC.unlockAudio) NC.unlockAudio();
@@ -6831,23 +7159,7 @@ JOINT 0 -18 -76 94 90 0
         m.to[0] === r && m.to[1] === c
       );
       if (move) {
-        const notation = g.makeMove(move);
-        chessState.selected = null;
-        chessState.legalTargets = [];
-        chessState.lastMove = move;
-        if (NC.playMarbleSound) NC.playMarbleSound(move.capture ? "capture" : "place");
-        logEvent(`You played ${notation}`);
-        renderChess2D();
-
-        const st = g.getStatus();
-        if (st.over) {
-          triggerChessEndEffect(st);
-          return;
-        }
-        // Trigger Cobot AI reply
-        chessState.thinking = true;
-        renderChess2D();
-        setTimeout(() => runCobotChessReply(), 90);
+        applyPlayerChessMove(move, "You");
         return;
       }
     }
@@ -6993,8 +7305,118 @@ JOINT 0 -18 -76 94 90 0
       program = null;
       logEvent(`Cobot played ${step.notation}`, "ok");
       renderChess2D();
+      if (camVisionStream && $("camVisionStatus")) {
+        $("camVisionStatus").textContent = `Cobot played ${step.notation}. Mirror it on your real board & click 🎯 Lock Board.`;
+      }
       const st = chessState.game.getStatus();
       if (st.over) triggerChessEndEffect(st);
+    }
+  }
+
+  // --- Camera Vision Board Input ---
+  const chessVision = NC && NC.ChessVision ? new NC.ChessVision() : null;
+  let camVisionStream = null;
+  let camVisionTimer = null;
+  let camLastDetectedMove = null;
+
+  function stopCamVision() {
+    if (camVisionTimer) { clearInterval(camVisionTimer); camVisionTimer = null; }
+    if (camVisionStream) {
+      camVisionStream.getTracks().forEach((t) => t.stop());
+      camVisionStream = null;
+    }
+    const vid = $("camVisionVideo");
+    if (vid) vid.srcObject = null;
+    if ($("camVisionWrap")) $("camVisionWrap").hidden = true;
+    if ($("btnCamVision")) $("btnCamVision").classList.remove("active");
+    if ($("btnLockBoard")) $("btnLockBoard").disabled = true;
+    if ($("btnRotateCam")) $("btnRotateCam").disabled = true;
+    if ($("camVisionBadge")) $("camVisionBadge").textContent = "OFF";
+  }
+
+  async function toggleCamVision() {
+    if (camVisionStream) {
+      stopCamVision();
+      showToast("Camera Board Input OFF");
+      return;
+    }
+    if (!chessVision || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showToast("Camera API unavailable (use HTTPS or localhost).", "err");
+      return;
+    }
+    try {
+      try {
+        camVisionStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" }, width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false,
+        });
+      } catch (_) {
+        camVisionStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
+      const vid = $("camVisionVideo");
+      if (vid) {
+        vid.srcObject = camVisionStream;
+        await vid.play().catch(() => {});
+      }
+      if ($("camVisionWrap")) $("camVisionWrap").hidden = false;
+      if ($("btnCamVision")) $("btnCamVision").classList.add("active");
+      if ($("btnLockBoard")) $("btnLockBoard").disabled = false;
+      if ($("btnRotateCam")) $("btnRotateCam").disabled = false;
+      if ($("camVisionBadge")) $("camVisionBadge").textContent = "ALIGN";
+      if ($("camVisionStatus")) $("camVisionStatus").textContent = "Align physical board inside 8×8 grid, then click 🎯 Lock Board.";
+      logEvent("Camera Board Input started. Align board and click Lock Board.", "ok");
+
+      camVisionTimer = setInterval(() => {
+        const video = $("camVisionVideo");
+        const preview = $("camVisionPreview");
+        if (!video || !preview || !chessVision) return;
+        const sens = parseInt(($("rngCamSens") && $("rngCamSens").value) || "22", 10);
+
+        if (chessState.active && chessState.game && chessState.game.turn === "w" &&
+            !chessState.thinking && !chessState.cobotBusy && !eStop && robotEnabled &&
+            !chessState.game.getStatus().over) {
+          const res = chessVision.analyze(video, chessState.game, sens);
+          chessVision.renderPreview(preview, video, res.diffs, camLastDetectedMove, sens);
+          if (res.state === "hand") {
+            if ($("camVisionBadge")) $("camVisionBadge").textContent = "HAND";
+            if ($("camVisionStatus")) $("camVisionStatus").textContent = "Hand detected over board — waiting to settle...";
+          } else if (res.state === "settling") {
+            if ($("camVisionBadge")) $("camVisionBadge").textContent = "WAIT";
+          } else if (res.state === "unlocked") {
+            if ($("camVisionBadge")) $("camVisionBadge").textContent = "ALIGN";
+          } else if (res.state === "move" && res.move) {
+            camLastDetectedMove = res.move;
+            const fromSq = NC.squareName(res.move.from[0], res.move.from[1]);
+            const toSq = NC.squareName(res.move.to[0], res.move.to[1]);
+            if ($("camVisionBadge")) $("camVisionBadge").textContent = `${fromSq}→${toSq}`;
+            if ($("camVisionStatus")) $("camVisionStatus").textContent = `Detected ${fromSq}→${toSq}! Cobot is reacting...`;
+            chessVision.lockBaseline(video);
+            applyPlayerChessMove(res.move, "Camera");
+          } else {
+            if ($("camVisionBadge")) $("camVisionBadge").textContent = "WATCH";
+            if ($("camVisionStatus")) $("camVisionStatus").textContent = "Watching physical board for your move...";
+          }
+        } else {
+          chessVision.renderPreview(preview, video, chessVision.lastDiffs, null, sens);
+        }
+      }, 240);
+    } catch (err) {
+      stopCamVision();
+      showToast(`Camera error: ${err.message || err}`, "err");
+      logEvent(`Camera vision error: ${err.message || err}`, "warn");
+    }
+  }
+
+  function lockCamVisionBoard() {
+    const vid = $("camVisionVideo");
+    if (!chessVision || !vid) return;
+    if (!chessState.active) startChessGame();
+    if (chessVision.lockBaseline(vid)) {
+      camLastDetectedMove = null;
+      if ($("camVisionBadge")) $("camVisionBadge").textContent = "WATCH";
+      if ($("camVisionStatus")) $("camVisionStatus").textContent = "Board locked! Make your White move on the physical board.";
+      showToast("Physical chessboard locked — make your move!");
+      logEvent("Camera baseline locked for physical board.", "ok");
     }
   }
 
@@ -8157,6 +8579,20 @@ JOINT 0 -18 -76 94 90 0
     }
     if ($("btnResetChess")) {
       $("btnResetChess").addEventListener("click", startChessGame);
+    }
+    if ($("btnCamVision")) {
+      $("btnCamVision").addEventListener("click", toggleCamVision);
+    }
+    if ($("btnLockBoard")) {
+      $("btnLockBoard").addEventListener("click", lockCamVisionBoard);
+    }
+    if ($("btnRotateCam")) {
+      $("btnRotateCam").addEventListener("click", () => {
+        if (!chessVision) return;
+        const deg = chessVision.rotate();
+        if ($("camVisionBadge")) $("camVisionBadge").textContent = "ALIGN";
+        if ($("camVisionStatus")) $("camVisionStatus").textContent = `Rotated ${deg}°. Align a8–h1 & click 🎯 Lock Board.`;
+      });
     }
 
     // Programs
