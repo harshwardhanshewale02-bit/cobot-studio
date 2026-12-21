@@ -289,22 +289,7 @@ html, body {
   overflow: hidden;
 }
 
-.viewport-wrap.ar-cam {
-  background: #000;
-}
-
-.cam-feed {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  z-index: 0;
-}
-
 #simCanvas {
-  position: relative;
-  z-index: 1;
   width: 100%;
   height: 100%;
   display: block;
@@ -1397,7 +1382,6 @@ input[type="range"]::-webkit-slider-thumb {
       <!-- Center 3D Virtual Robot Window + Bottom Coordinate Strip -->
       <main class="center-stage">
         <div class="viewport-wrap">
-          <video id="camFeed" class="cam-feed" autoplay playsinline muted hidden></video>
           <canvas id="simCanvas"></canvas>
 
           <!-- Top-Left Virtual Robot Telemetry Pill -->
@@ -1423,7 +1407,6 @@ input[type="range"]::-webkit-slider-thumb {
             <span class="cam-sep"></span>
             <button class="cam-btn" id="btnDragTeach" title="Drag cobot TCP directly in 3D (Dobot Drag-to-Teach)">✋ Drag Teach</button>
             <button class="cam-btn" id="btnVrMode" title="Stereoscopic Side-by-Side VR 3D View">🕶 VR 3D</button>
-            <button class="cam-btn" id="btnArCam" title="Toggle Live Camera / AR Passthrough">📷 Cam</button>
             <button class="cam-btn" id="btnFullscreen" title="Fullscreen 3D / VR Viewport">⛶</button>
             <span class="cam-sep"></span>
             <label class="cam-toggle"><input type="checkbox" id="chkGrid" checked /> Grid</label>
@@ -8664,57 +8647,12 @@ JOINT 0 -18 -76 94 90 0
       showToast(dragTeachMode ? "Drag Teach ON — drag on 3D view to move cobot TCP" : "Drag Teach OFF (Orbit camera)");
     });
 
-    // Stereoscopic VR 3D, Live AR Camera & Fullscreen toggles
+    // Stereoscopic VR 3D & Fullscreen toggles
     $("btnVrMode").addEventListener("click", () => {
       renderer.options.vrMode = !renderer.options.vrMode;
       $("btnVrMode").classList.toggle("active", renderer.options.vrMode);
       showToast(renderer.options.vrMode ? "Stereoscopic VR 3D ON (Side-by-Side, 64mm IPD)" : "Standard 3D View");
     });
-
-    let arCamStream = null;
-    async function toggleArCamera() {
-      const btn = $("btnArCam");
-      const video = $("camFeed");
-      const vp = document.querySelector(".viewport-wrap");
-      if (arCamStream) {
-        arCamStream.getTracks().forEach((t) => t.stop());
-        arCamStream = null;
-        if (video) { video.srcObject = null; video.hidden = true; }
-        if (vp) vp.classList.remove("ar-cam");
-        if (btn) btn.classList.remove("active");
-        showToast("Camera OFF");
-        return;
-      }
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        showToast("Camera API unavailable (use HTTPS or localhost).", "err");
-        return;
-      }
-      try {
-        try {
-          arCamStream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { ideal: "environment" } },
-            audio: false,
-          });
-        } catch (_) {
-          arCamStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-        }
-        if (video) {
-          video.srcObject = arCamStream;
-          video.hidden = false;
-          await video.play().catch(() => {});
-        }
-        if (vp) vp.classList.add("ar-cam");
-        if (btn) btn.classList.add("active");
-        logEvent("Live AR Camera passthrough enabled.", "ok");
-        showToast("Camera ON (AR Passthrough)");
-      } catch (err) {
-        showToast(`Camera permission denied or unavailable: ${err.message || err}`, "err");
-        logEvent(`Camera error: ${err.message || err}`, "warn");
-      }
-    }
-    if ($("btnArCam")) {
-      $("btnArCam").addEventListener("click", toggleArCamera);
-    }
 
     $("btnFullscreen").addEventListener("click", () => {
       const vp = document.querySelector(".viewport-wrap");
