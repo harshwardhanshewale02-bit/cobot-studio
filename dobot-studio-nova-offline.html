@@ -350,6 +350,7 @@ html, body {
 .hud-camera {
   bottom: 10px;
   left: 10px;
+  max-width: calc(100% - 20px);
   padding: 4px 8px;
   display: flex;
   align-items: center;
@@ -1326,6 +1327,10 @@ input[type="range"]::-webkit-slider-thumb {
 
 .cam-sens-row input[type="range"] {
   flex: 1;
+}
+
+@media (max-width: 1520px) {
+  .hud-hint { display: none; }
 }
 
 @media (max-width: 1080px) {
