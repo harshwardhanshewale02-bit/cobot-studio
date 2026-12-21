@@ -60,6 +60,7 @@
       <!-- Center 3D Virtual Robot Window + Bottom Coordinate Strip -->
       <main class="center-stage">
         <div class="viewport-wrap">
+          <video id="camFeed" class="cam-feed" autoplay playsinline muted hidden></video>
           <canvas id="simCanvas"></canvas>
 
           <!-- Top-Left Virtual Robot Telemetry Pill -->
@@ -85,6 +86,7 @@
             <span class="cam-sep"></span>
             <button class="cam-btn" id="btnDragTeach" title="Drag cobot TCP directly in 3D (Dobot Drag-to-Teach)">✋ Drag Teach</button>
             <button class="cam-btn" id="btnVrMode" title="Stereoscopic Side-by-Side VR 3D View">🕶 VR 3D</button>
+            <button class="cam-btn" id="btnCamFeed" title="Live Camera / AR Passthrough behind 3D cobot">📷 Cam</button>
             <button class="cam-btn" id="btnFullscreen" title="Fullscreen 3D / VR Viewport">⛶</button>
             <span class="cam-sep"></span>
             <label class="cam-toggle"><input type="checkbox" id="chkGrid" checked /> Grid</label>

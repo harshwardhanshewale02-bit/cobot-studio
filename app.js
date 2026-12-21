@@ -1754,12 +1754,62 @@
       showToast(dragTeachMode ? "Drag Teach ON — drag on 3D view to move cobot TCP" : "Drag Teach OFF (Orbit camera)");
     });
 
-    // Stereoscopic VR 3D & Fullscreen toggles
+    // Stereoscopic VR 3D, Camera Access (AR Passthrough) & Fullscreen toggles
     $("btnVrMode").addEventListener("click", () => {
       renderer.options.vrMode = !renderer.options.vrMode;
       $("btnVrMode").classList.toggle("active", renderer.options.vrMode);
       showToast(renderer.options.vrMode ? "Stereoscopic VR 3D ON (Side-by-Side, 64mm IPD)" : "Standard 3D View");
     });
+
+    let camStream = null;
+    async function stopCameraFeed() {
+      if (camStream) {
+        camStream.getTracks().forEach((t) => t.stop());
+        camStream = null;
+      }
+      const videoEl = $("camFeed");
+      if (videoEl) {
+        videoEl.srcObject = null;
+        videoEl.hidden = true;
+      }
+      if ($("btnCamFeed")) $("btnCamFeed").classList.remove("active");
+    }
+
+    if ($("btnCamFeed")) {
+      $("btnCamFeed").addEventListener("click", async () => {
+        if (camStream) {
+          await stopCameraFeed();
+          showToast("Camera passthrough OFF");
+          return;
+        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showToast("Camera API unavailable in this browser/context (use HTTPS or localhost)");
+          return;
+        }
+        try {
+          try {
+            camStream = await navigator.mediaDevices.getUserMedia({
+              video: { facingMode: { ideal: "environment" } },
+              audio: false,
+            });
+          } catch (_) {
+            camStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+          }
+          const videoEl = $("camFeed");
+          if (videoEl) {
+            videoEl.srcObject = camStream;
+            videoEl.hidden = false;
+            await videoEl.play().catch(() => {});
+          }
+          $("btnCamFeed").classList.add("active");
+          logEvent("Camera access granted — AR passthrough active.", "ok");
+          showToast("Camera passthrough ON");
+        } catch (err) {
+          logEvent(`Camera access denied/unavailable: ${err.message || err}`, "err");
+          showToast("Camera access denied or no camera found");
+        }
+      });
+    }
     $("btnFullscreen").addEventListener("click", () => {
       const vp = document.querySelector(".viewport-wrap");
       if (!document.fullscreenElement && vp && vp.requestFullscreen) {
