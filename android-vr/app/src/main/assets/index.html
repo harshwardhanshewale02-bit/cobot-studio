@@ -1255,65 +1255,6 @@ input[type="range"]::-webkit-slider-thumb {
   color: var(--text-dim);
 }
 
-.cam-vision-box {
-  margin: 8px 0;
-  padding: 8px;
-  background: var(--bg-input);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-
-.cam-vision-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 11.5px;
-  font-weight: 700;
-  margin-bottom: 6px;
-}
-
-.cam-vision-body {
-  margin-top: 8px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-}
-
-#camVisionPreview {
-  width: 224px;
-  height: 224px;
-  border-radius: 6px;
-  border: 2px solid var(--border-strong);
-  background: #0f172a;
-}
-
-.cam-vision-meta {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.cam-vision-status {
-  font-size: 11px;
-  color: var(--text-dim);
-  text-align: center;
-}
-
-.cam-sens-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 11px;
-  color: var(--text-dim);
-}
-
-.cam-sens-row input[type="range"] {
-  flex: 1;
-}
-
 @media (max-width: 1520px) {
   .hud-hint { display: none; }
 }
@@ -1774,31 +1715,6 @@ input[type="range"]::-webkit-slider-thumb {
             </div>
             <div class="chess-board-2d" id="chessBoard2D"></div>
             <div class="chess-status" id="chessStatus">Click "Start Chess" to place the 3D chessboard on the table.</div>
-
-            <!-- Camera Vision Input for Real Physical Board -->
-            <div class="cam-vision-box">
-              <div class="cam-vision-head">
-                <span>📷 Camera Board Input</span>
-                <span class="badge" id="camVisionBadge">OFF</span>
-              </div>
-              <div class="btn-row">
-                <button class="secondary-btn" id="btnCamVision">📷 Watch Real Board</button>
-                <button class="mini-btn" id="btnLockBoard" disabled title="Capture current physical board state">🎯 Lock Board</button>
-                <button class="mini-btn" id="btnRotateCam" disabled title="Rotate 8×8 grid 90°">↻ 90°</button>
-              </div>
-              <div class="cam-vision-body" id="camVisionWrap" hidden>
-                <video id="camVisionVideo" autoplay playsinline muted hidden></video>
-                <canvas id="camVisionPreview" width="224" height="224"></canvas>
-                <div class="cam-vision-meta">
-                  <div class="cam-vision-status" id="camVisionStatus">Align physical board inside 8×8 grid, then click Lock Board.</div>
-                  <label class="cam-sens-row">
-                    <span>Sensitivity</span>
-                    <input type="range" id="rngCamSens" min="10" max="45" value="22" />
-                  </label>
-                </div>
-              </div>
-            </div>
-
             <div class="event-log chess-log" id="chessHistory"></div>
           </div>
         </section>
@@ -7294,118 +7210,8 @@ JOINT 0 -18 -76 94 90 0
       program = null;
       logEvent(`Cobot played ${step.notation}`, "ok");
       renderChess2D();
-      if (camVisionStream && $("camVisionStatus")) {
-        $("camVisionStatus").textContent = `Cobot played ${step.notation}. Mirror it on your real board & click 🎯 Lock Board.`;
-      }
       const st = chessState.game.getStatus();
       if (st.over) triggerChessEndEffect(st);
-    }
-  }
-
-  // --- Camera Vision Board Input ---
-  const chessVision = NC && NC.ChessVision ? new NC.ChessVision() : null;
-  let camVisionStream = null;
-  let camVisionTimer = null;
-  let camLastDetectedMove = null;
-
-  function stopCamVision() {
-    if (camVisionTimer) { clearInterval(camVisionTimer); camVisionTimer = null; }
-    if (camVisionStream) {
-      camVisionStream.getTracks().forEach((t) => t.stop());
-      camVisionStream = null;
-    }
-    const vid = $("camVisionVideo");
-    if (vid) vid.srcObject = null;
-    if ($("camVisionWrap")) $("camVisionWrap").hidden = true;
-    if ($("btnCamVision")) $("btnCamVision").classList.remove("active");
-    if ($("btnLockBoard")) $("btnLockBoard").disabled = true;
-    if ($("btnRotateCam")) $("btnRotateCam").disabled = true;
-    if ($("camVisionBadge")) $("camVisionBadge").textContent = "OFF";
-  }
-
-  async function toggleCamVision() {
-    if (camVisionStream) {
-      stopCamVision();
-      showToast("Camera Board Input OFF");
-      return;
-    }
-    if (!chessVision || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      showToast("Camera API unavailable (use HTTPS or localhost).", "err");
-      return;
-    }
-    try {
-      try {
-        camVisionStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "environment" }, width: { ideal: 640 }, height: { ideal: 480 } },
-          audio: false,
-        });
-      } catch (_) {
-        camVisionStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-      }
-      const vid = $("camVisionVideo");
-      if (vid) {
-        vid.srcObject = camVisionStream;
-        await vid.play().catch(() => {});
-      }
-      if ($("camVisionWrap")) $("camVisionWrap").hidden = false;
-      if ($("btnCamVision")) $("btnCamVision").classList.add("active");
-      if ($("btnLockBoard")) $("btnLockBoard").disabled = false;
-      if ($("btnRotateCam")) $("btnRotateCam").disabled = false;
-      if ($("camVisionBadge")) $("camVisionBadge").textContent = "ALIGN";
-      if ($("camVisionStatus")) $("camVisionStatus").textContent = "Align physical board inside 8×8 grid, then click 🎯 Lock Board.";
-      logEvent("Camera Board Input started. Align board and click Lock Board.", "ok");
-
-      camVisionTimer = setInterval(() => {
-        const video = $("camVisionVideo");
-        const preview = $("camVisionPreview");
-        if (!video || !preview || !chessVision) return;
-        const sens = parseInt(($("rngCamSens") && $("rngCamSens").value) || "22", 10);
-
-        if (chessState.active && chessState.game && chessState.game.turn === "w" &&
-            !chessState.thinking && !chessState.cobotBusy && !eStop && robotEnabled &&
-            !chessState.game.getStatus().over) {
-          const res = chessVision.analyze(video, chessState.game, sens);
-          chessVision.renderPreview(preview, video, res.diffs, camLastDetectedMove, sens);
-          if (res.state === "hand") {
-            if ($("camVisionBadge")) $("camVisionBadge").textContent = "HAND";
-            if ($("camVisionStatus")) $("camVisionStatus").textContent = "Hand detected over board — waiting to settle...";
-          } else if (res.state === "settling") {
-            if ($("camVisionBadge")) $("camVisionBadge").textContent = "WAIT";
-          } else if (res.state === "unlocked") {
-            if ($("camVisionBadge")) $("camVisionBadge").textContent = "ALIGN";
-          } else if (res.state === "move" && res.move) {
-            camLastDetectedMove = res.move;
-            const fromSq = NC.squareName(res.move.from[0], res.move.from[1]);
-            const toSq = NC.squareName(res.move.to[0], res.move.to[1]);
-            if ($("camVisionBadge")) $("camVisionBadge").textContent = `${fromSq}→${toSq}`;
-            if ($("camVisionStatus")) $("camVisionStatus").textContent = `Detected ${fromSq}→${toSq}! Cobot is reacting...`;
-            chessVision.lockBaseline(video);
-            applyPlayerChessMove(res.move, "Camera");
-          } else {
-            if ($("camVisionBadge")) $("camVisionBadge").textContent = "WATCH";
-            if ($("camVisionStatus")) $("camVisionStatus").textContent = "Watching physical board for your move...";
-          }
-        } else {
-          chessVision.renderPreview(preview, video, chessVision.lastDiffs, null, sens);
-        }
-      }, 240);
-    } catch (err) {
-      stopCamVision();
-      showToast(`Camera error: ${err.message || err}`, "err");
-      logEvent(`Camera vision error: ${err.message || err}`, "warn");
-    }
-  }
-
-  function lockCamVisionBoard() {
-    const vid = $("camVisionVideo");
-    if (!chessVision || !vid) return;
-    if (!chessState.active) startChessGame();
-    if (chessVision.lockBaseline(vid)) {
-      camLastDetectedMove = null;
-      if ($("camVisionBadge")) $("camVisionBadge").textContent = "WATCH";
-      if ($("camVisionStatus")) $("camVisionStatus").textContent = "Board locked! Make your White move on the physical board.";
-      showToast("Physical chessboard locked — make your move!");
-      logEvent("Camera baseline locked for physical board.", "ok");
     }
   }
 
@@ -8568,20 +8374,6 @@ JOINT 0 -18 -76 94 90 0
     }
     if ($("btnResetChess")) {
       $("btnResetChess").addEventListener("click", startChessGame);
-    }
-    if ($("btnCamVision")) {
-      $("btnCamVision").addEventListener("click", toggleCamVision);
-    }
-    if ($("btnLockBoard")) {
-      $("btnLockBoard").addEventListener("click", lockCamVisionBoard);
-    }
-    if ($("btnRotateCam")) {
-      $("btnRotateCam").addEventListener("click", () => {
-        if (!chessVision) return;
-        const deg = chessVision.rotate();
-        if ($("camVisionBadge")) $("camVisionBadge").textContent = "ALIGN";
-        if ($("camVisionStatus")) $("camVisionStatus").textContent = `Rotated ${deg}°. Align a8–h1 & click 🎯 Lock Board.`;
-      });
     }
 
     // Programs
