@@ -15,7 +15,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 public class MainActivity extends Activity {
-    private static final int REQ_CAMERA = 1001;
+    private static final int REQ_CAMERA = 101;
     private WebView webView;
     private PermissionRequest pendingWebPermission;
 

@@ -282,6 +282,10 @@ html, body {
   overflow: hidden;
 }
 
+.viewport-wrap.ar-cam {
+  background: #000;
+}
+
 .cam-feed {
   position: absolute;
   inset: 0;
@@ -289,7 +293,6 @@ html, body {
   height: 100%;
   object-fit: cover;
   z-index: 0;
-  pointer-events: none;
 }
 
 #simCanvas {
